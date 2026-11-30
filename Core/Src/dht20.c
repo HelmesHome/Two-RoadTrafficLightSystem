@@ -13,10 +13,12 @@
 extern I2C_HandleTypeDef hi2c1;
 
 #define DHT20_ADDR          (0x38)
-#define DHT20_I2C_TIMEOUT   20
+#define DHT20_I2C_TIMEOUT   3
 #define DHT20_MAX_ERR_STALE 2
 
 DHT20_Data_t DHT20_Data = { 0.0f, 0.0f, 0, 0 };
+
+static uint8_t measurement_pending;
 
 static uint8_t dht20_calc_crc8(const uint8_t *data, uint8_t len) {
     uint8_t crc = 0xFF;
@@ -83,23 +85,40 @@ void DHT20_Init(void) {
 }
 
 void Task_DHT20_Trigger(void) {
+    if (measurement_pending) return;
+    if (__HAL_I2C_GET_FLAG(&hi2c1, I2C_FLAG_BUSY)) {
+        dht20_mark_error("bus busy");
+        return;
+    }
     uint8_t tx_data[3] = {0xAC, 0x33, 0x00};
     if (HAL_I2C_Master_Transmit(&hi2c1, (DHT20_ADDR << 1), tx_data, 3, DHT20_I2C_TIMEOUT) == HAL_OK) {
-        SCH_Add_Task(Task_DHT20_Fetch_And_Print, 8, 0);
+        /* Ten ticks give >80 ms even when registration precedes a tick edge. */
+        if (SCH_Add_Task(Task_DHT20_Fetch_And_Print, 10, 0) == NO_TASK_ID) {
+            dht20_mark_error("fetch registration failed");
+            uart_log("[DHT20] Fetch registration failed\r\n");
+        } else {
+            measurement_pending = 1;
+        }
     } else {
         dht20_mark_error("I2C TX fail");
     }
 }
 
 void Task_DHT20_Fetch_And_Print(void) {
+    if (!measurement_pending) return;
+    measurement_pending = 0;
+    if (__HAL_I2C_GET_FLAG(&hi2c1, I2C_FLAG_BUSY)) {
+        dht20_mark_error("bus busy");
+        return;
+    }
     uint8_t rx_data[7];
     if (HAL_I2C_Master_Receive(&hi2c1, (DHT20_ADDR << 1), rx_data, 7, DHT20_I2C_TIMEOUT) != HAL_OK) {
         dht20_mark_error("I2C RX fail");
         return;
     }
 
-    if ((rx_data[0] & 0x80) != 0) {
-        dht20_mark_error("busy");
+    if ((rx_data[0] & 0x98) != 0x18) {
+        dht20_mark_error("busy/uncalibrated");
         return;
     }
 

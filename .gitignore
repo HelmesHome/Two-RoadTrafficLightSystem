@@ -6,3 +6,6 @@ Release/
 *.map
 *.su
 .metadata/
+
+# Isolated verification outputs
+build/

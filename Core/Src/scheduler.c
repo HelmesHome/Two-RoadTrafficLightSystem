@@ -7,10 +7,27 @@
 
 #include "scheduler.h"
 
-sTask SCH_tasks_G[SCH_MAX_TASKS];
-static uint8_t SCH_count = 0;
+volatile sTask SCH_tasks_G[SCH_MAX_TASKS];
+static volatile uint8_t SCH_count = 0;
 static uint32_t next_task_id = 1;
-static uint32_t sch_overflow_count = 0;
+static volatile uint32_t sch_ticks;
+static uint32_t accounted_ticks;
+
+/* Main-context only under PRIMASK. ISR advances a clock, strictly O(1). */
+static void sch_account_locked(void) {
+    uint32_t elapsed = sch_ticks - accounted_ticks;
+    accounted_ticks = sch_ticks;
+    for (uint8_t i = 0; i < SCH_count; i++) {
+        if (SCH_tasks_G[i].Delay > elapsed) {
+            SCH_tasks_G[i].Delay -= elapsed;
+            break;
+        }
+        elapsed -= SCH_tasks_G[i].Delay;
+        SCH_tasks_G[i].Delay = 0;
+        SCH_tasks_G[i].RunMe = 1;
+    }
+}
+static volatile uint32_t sch_overflow_count = 0;
 
 static uint32_t sch_enter_critical(void) {
     uint32_t primask = __get_PRIMASK();
@@ -44,11 +61,12 @@ static void sch_remove_at_locked(uint8_t index) {
 }
 
 static uint32_t sch_add_task_with_id(void (*pFunc)(void), uint32_t Delay, uint32_t Period, uint32_t existingID) {
-    if (pFunc == NULL) {
+    if (pFunc == NULL || Delay > INT32_MAX || Period > INT32_MAX) {
         return NO_TASK_ID;
     }
 
     uint32_t primask = sch_enter_critical();
+    sch_account_locked();
     if (SCH_count >= SCH_MAX_TASKS) {
         sch_overflow_count++;
         sch_exit_critical(primask);
@@ -57,10 +75,15 @@ static uint32_t sch_add_task_with_id(void (*pFunc)(void), uint32_t Delay, uint32
 
     uint32_t assigned_id = existingID;
     if (assigned_id == NO_TASK_ID) {
-        assigned_id = next_task_id++;
-        if (next_task_id == NO_TASK_ID) {
-            next_task_id = 1;
-        }
+        uint8_t used;
+        do {
+            assigned_id = next_task_id++;
+            if (next_task_id == NO_TASK_ID) next_task_id = 1;
+            used = 0;
+            for (uint8_t i = 0; i < SCH_count; i++) {
+                if (SCH_tasks_G[i].TaskID == assigned_id) used = 1;
+            }
+        } while (used);
     }
 
     uint32_t newDelay = Delay;
@@ -77,7 +100,8 @@ static uint32_t sch_add_task_with_id(void (*pFunc)(void), uint32_t Delay, uint32
     SCH_tasks_G[insertIndex].pTask = pFunc;
     SCH_tasks_G[insertIndex].Delay = newDelay;
     SCH_tasks_G[insertIndex].Period = Period;
-    SCH_tasks_G[insertIndex].RunMe = 0;
+    SCH_tasks_G[insertIndex].RunMe = (Delay == 0);
+    SCH_tasks_G[insertIndex].Deadline = sch_ticks + Delay;
     SCH_tasks_G[insertIndex].TaskID = assigned_id;
 
     if ((uint8_t)(insertIndex + 1) <= SCH_count) {
@@ -92,6 +116,7 @@ static uint32_t sch_add_task_with_id(void (*pFunc)(void), uint32_t Delay, uint32
 void SCH_Init(void) {
     uint32_t primask = sch_enter_critical();
     SCH_count = 0;
+    sch_ticks = accounted_ticks = 0;
     next_task_id = 1;
     sch_overflow_count = 0;
     for (uint8_t i = 0; i < SCH_MAX_TASKS; i++) {
@@ -114,6 +139,7 @@ uint32_t SCH_Delete_Task(uint32_t taskID) {
     }
 
     uint32_t primask = sch_enter_critical();
+    sch_account_locked();
     for (uint8_t i = 0; i < SCH_count; i++) {
         if (SCH_tasks_G[i].TaskID == taskID) {
             sch_remove_at_locked(i);
@@ -126,45 +152,34 @@ uint32_t SCH_Delete_Task(uint32_t taskID) {
 }
 
 void SCH_Dispatch_Tasks(void) {
-    while (1) {
-        void (*pFunc)(void) = NULL;
-        uint32_t run_period = 0;
-        uint32_t task_id = NO_TASK_ID;
-
+    /* Bound work per dispatch; missed periodic releases are coalesced. */
+    for (uint8_t dispatched = 0; dispatched < SCH_MAX_TASKS; dispatched++) {
         uint32_t primask = sch_enter_critical();
-        if (SCH_count > 0 && SCH_tasks_G[0].RunMe > 0) {
-            pFunc = SCH_tasks_G[0].pTask;
-            run_period = SCH_tasks_G[0].Period;
-            task_id = SCH_tasks_G[0].TaskID;
-            sch_remove_at_locked(0);
-            if (SCH_count > 0 && SCH_tasks_G[0].Delay == 0) {
-                SCH_tasks_G[0].RunMe = 1;
+        sch_account_locked();
+        if (SCH_count == 0 || !SCH_tasks_G[0].RunMe) {
+            sch_exit_critical(primask);
+            break;
+        }
+        sTask task = SCH_tasks_G[0];
+        sch_remove_at_locked(0);
+        if (task.Period > 0) {
+            uint32_t delay = task.Period -
+                ((sch_ticks - task.Deadline) % task.Period);
+            /* Reserve slot before callback, retain ID and original release phase.
+             * Nested critical section restores the already-masked PRIMASK. */
+            if (sch_add_task_with_id(task.pTask, delay, task.Period, task.TaskID) == NO_TASK_ID) {
+                sch_exit_critical(primask);
+                Error_Handler();
+                return;
             }
         }
         sch_exit_critical(primask);
-
-        if (pFunc == NULL) {
-            break;
-        }
-
-        (*pFunc)();
-
-        if (run_period > 0) {
-            sch_add_task_with_id(pFunc, run_period, run_period, task_id);
-        }
+        task.pTask();
     }
 }
 
 void SCH_Update(void) {
-    if (SCH_count == 0) {
-        return;
-    }
-    if (SCH_tasks_G[0].Delay > 0) {
-        SCH_tasks_G[0].Delay--;
-    }
-    if (SCH_tasks_G[0].Delay == 0) {
-        SCH_tasks_G[0].RunMe = 1;
-    }
+    sch_ticks++;
 }
 
 uint32_t SCH_Get_Overflow_Count(void) {

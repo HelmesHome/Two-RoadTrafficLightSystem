@@ -31,6 +31,7 @@
 #include "dht20.h"
 #include "button.h"
 #include "uart_log.h"
+#include "traffic_light.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -77,6 +78,7 @@ void app_task_10ms(void) {
     if (!((system_mode >= 3 && system_mode <= 5) && fsm_tuning_is_error_wait())) {
         LCD_Update_Environment();
     }
+    LCD_Service();
 }
 
 void Task_Heartbeat_LED(void) {
@@ -125,12 +127,21 @@ int main(void)
   LCD_Update_Environment();
   SCH_Init();
 
-  SCH_Add_Task(app_task_10ms, 0, 1);
-  SCH_Add_Task(Task_Heartbeat_LED, 0, 50);
-  SCH_Add_Task(Task_DHT20_Trigger, 5, 400);
+  if (SCH_Add_Task(app_task_10ms, 0, 1) == NO_TASK_ID) {
+      traffic_set_pair(TL_PAIR_ALL_RED);
+      uart_log("[SCH] Essential app registration failed\r\n");
+      Error_Handler();
+  }
+  if (SCH_Add_Task(Task_Heartbeat_LED, 0, 50) == NO_TASK_ID)
+      uart_log("[SCH] Heartbeat registration failed\r\n");
+  if (SCH_Add_Task(Task_DHT20_Trigger, 5, 400) == NO_TASK_ID)
+      uart_log("[SCH] DHT trigger registration failed\r\n");
   uart_log("[SYS] Traffic Light Ready (R=%02d G=%02d A=%02d)\r\n",
            red_duration, green_duration, amber_duration);
-  HAL_TIM_Base_Start_IT(&htim2);
+  if (HAL_TIM_Base_Start_IT(&htim2) != HAL_OK) {
+      traffic_set_pair(TL_PAIR_ALL_RED);
+      Error_Handler();
+  }
 
 
 //  lcd_put_cur(0, 0);
@@ -325,7 +336,7 @@ static void MX_GPIO_Init(void)
   HAL_GPIO_WritePin(LD2_GPIO_Port, LD2_Pin, GPIO_PIN_RESET);
 
   /*Configure GPIO pin Output Level */
-  HAL_GPIO_WritePin(GPIOB, TL2_B_Pin|TL1_A_Pin|TL2_A_Pin|TL1_B_Pin, GPIO_PIN_RESET);
+  traffic_set_pair(TL_PAIR_ALL_RED);
 
   /*Configure GPIO pin : B1_Pin */
   GPIO_InitStruct.Pin = B1_Pin;
@@ -386,7 +397,8 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim) {
 void Error_Handler(void)
 {
   /* USER CODE BEGIN Error_Handler_Debug */
-  /* User can add his own implementation to report the HAL error return state */
+  /* Keep fatal runtime failures at a defined safe indication. */
+  if (__HAL_RCC_GPIOB_IS_CLK_ENABLED()) traffic_set_pair(TL_PAIR_ALL_RED);
   __disable_irq();
   while (1)
   {

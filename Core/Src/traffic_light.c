@@ -1,93 +1,44 @@
-/*
- * traffic_light.c
- *
- *  Created on: Nov 13, 2026
- *      Author: Admin
- */
-
+/* Traffic light driver: retain existing APIs and AB hardware mapping. */
 #include "traffic_light.h"
 #include "main.h"
 
-void TL1_Set_Off(void) {
-    HAL_GPIO_WritePin(TL1_A_GPIO_Port, TL1_A_Pin, 0);
-    HAL_GPIO_WritePin(TL1_B_GPIO_Port, TL1_B_Pin, 0);
+#define TL_MASK (TL1_A_Pin | TL1_B_Pin | TL2_A_Pin | TL2_B_Pin)
+/* Two-bit hardware codes: OFF=00, AMBER=01, GREEN=10, RED=11. */
+static uint8_t road1 = 3, road2 = 3;
+
+static void traffic_write(uint8_t first, uint8_t second) {
+    if (first == 2 && second == 2) first = second = 3;
+    uint32_t set = ((first & 2) ? TL1_A_Pin : 0) |
+                   ((first & 1) ? TL1_B_Pin : 0) |
+                   ((second & 2) ? TL2_A_Pin : 0) |
+                   ((second & 1) ? TL2_B_Pin : 0);
+    uint32_t reset = TL_MASK & ~set;
+    /* Single write; disjoint masks preserve unrelated pins. */
+    GPIOB->BSRR = set | (reset << 16);
+    road1 = first;
+    road2 = second;
 }
 
-void TL1_Set_Yellow(void) {
-    HAL_GPIO_WritePin(TL1_A_GPIO_Port, TL1_A_Pin, 0);
-    HAL_GPIO_WritePin(TL1_B_GPIO_Port, TL1_B_Pin, 1);
-}
-
-void TL1_Set_Green(void) {
-    HAL_GPIO_WritePin(TL1_A_GPIO_Port, TL1_A_Pin, 1);
-    HAL_GPIO_WritePin(TL1_B_GPIO_Port, TL1_B_Pin, 0);
-}
-
-void TL1_Set_Red(void) {
-    HAL_GPIO_WritePin(TL1_A_GPIO_Port, TL1_A_Pin, 1);
-    HAL_GPIO_WritePin(TL1_B_GPIO_Port, TL1_B_Pin, 1);
-}
-
-void TL2_Set_Off(void) {
-    HAL_GPIO_WritePin(TL2_A_GPIO_Port, TL2_A_Pin, 0);
-    HAL_GPIO_WritePin(TL2_B_GPIO_Port, TL2_B_Pin, 0);
-}
-
-void TL2_Set_Yellow(void) {
-    HAL_GPIO_WritePin(TL2_A_GPIO_Port, TL2_A_Pin, 0);
-    HAL_GPIO_WritePin(TL2_B_GPIO_Port, TL2_B_Pin, 1);
-}
-
-void TL2_Set_Green(void) {
-    HAL_GPIO_WritePin(TL2_A_GPIO_Port, TL2_A_Pin, 1);
-    HAL_GPIO_WritePin(TL2_B_GPIO_Port, TL2_B_Pin, 0);
-}
-
-void TL2_Set_Red(void) {
-    HAL_GPIO_WritePin(TL2_A_GPIO_Port, TL2_A_Pin, 1);
-    HAL_GPIO_WritePin(TL2_B_GPIO_Port, TL2_B_Pin, 1);
-}
+void TL1_Set_Off(void)    { traffic_write(0, road2); }
+void TL1_Set_Yellow(void) { traffic_write(1, road2); }
+void TL1_Set_Green(void)  { traffic_write(2, road2); }
+void TL1_Set_Red(void)    { traffic_write(3, road2); }
+void TL2_Set_Off(void)    { traffic_write(road1, 0); }
+void TL2_Set_Yellow(void) { traffic_write(road1, 1); }
+void TL2_Set_Green(void)  { traffic_write(road1, 2); }
+void TL2_Set_Red(void)    { traffic_write(road1, 3); }
 
 void traffic_set_pair(Traffic_Pair_State state) {
     switch (state) {
-        case TL_PAIR_RED_GREEN:
-            TL1_Set_Red();
-            TL2_Set_Green();
-            break;
-        case TL_PAIR_RED_AMBER:
-            TL1_Set_Red();
-            TL2_Set_Yellow();
-            break;
+        case TL_PAIR_RED_GREEN: traffic_write(3, 2); break;
+        case TL_PAIR_RED_AMBER: traffic_write(3, 1); break;
         case TL_PAIR_GREEN_RED:
-            /* Set stopping road red before enabling the other road's green */
-            TL2_Set_Red();
-            TL1_Set_Green();
-            break;
-        case TL_PAIR_AMBER_RED:
-            TL2_Set_Red();
-            TL1_Set_Yellow();
-            break;
+        case TL_PAIR_TUNE_GREEN_ON: traffic_write(2, 3); break;
+        case TL_PAIR_AMBER_RED: traffic_write(1, 3); break;
+        case TL_PAIR_ALL_AMBER: traffic_write(1, 1); break;
+        case TL_PAIR_TUNE_GREEN_OFF: traffic_write(0, 3); break;
+        case TL_PAIR_OFF: traffic_write(0, 0); break;
         case TL_PAIR_ALL_RED:
-            TL1_Set_Red();
-            TL2_Set_Red();
-            break;
-        case TL_PAIR_ALL_AMBER:
-            TL1_Set_Yellow();
-            TL2_Set_Yellow();
-            break;
-        case TL_PAIR_TUNE_GREEN_ON:
-            /* Hold road 2 red while road 1 blinks green so both are never green */
-            TL2_Set_Red();
-            TL1_Set_Green();
-            break;
-        case TL_PAIR_TUNE_GREEN_OFF:
-            TL2_Set_Red();
-            TL1_Set_Off();
-            break;
-        case TL_PAIR_OFF:
-        default:
-            TL1_Set_Off();
-            TL2_Set_Off();
-            break;
+        default: traffic_write(3, 3); break;
     }
 }

@@ -50,6 +50,7 @@ void fsm_night_run(void) {
             traffic_set_pair(TL_PAIR_ALL_AMBER);
             uart_log("[NIGHT] -> BLINK AMBER\r\n");
         } else {
+            timer_stop(TIMER_NIGHT_BLINK);
             traffic_set_pair(TL_PAIR_ALL_RED);
             uart_log("[NIGHT] -> WARN ALL-RED\r\n");
         }
