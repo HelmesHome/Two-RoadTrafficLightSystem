@@ -73,7 +73,7 @@ A fixed 10-slot delta list supports periodic and one-shot tasks. **Only `SCH_Upd
 
 PRIMASK critical sections restore the previous mask. Callbacks run after the section is released. Periodic tasks retain their IDs and are reinserted before callbacks, reserving their slots and anchoring the next release to the prior schedule. Missed releases are coalesced, not replayed for every missed tick. Each dispatch processes at most 10 callbacks before returning to the main loop. A callback can delete its own already-reinserted periodic registration. Registration failures are checked: essential application/timer startup failures enter all-red fatal handling; optional startup failures are logged; sensor fetch failures increment sensor errors and retry on a later trigger.
 
-Automatic mode derives countdowns from phase elapsed milliseconds. Sub-tick lateness below 10 ms is carried into the next phase to avoid accumulating polling jitter. Lateness of 10 ms or more restarts the next phase for its full configured duration. Each invocation advances at most one phase, so a long stall extends the cycle rather than rapidly skipping amber. There is no hard real-time guarantee.
+Automatic mode derives countdowns from phase elapsed milliseconds. On entry to either Amber phase, the start timestamp is sampled after applying the Amber output, so previous-phase jitter is never deducted from its configured interval. Sub-tick lateness below 10 ms is carried only when entering Green. Lateness of 10 ms or more also rebases Green. Amber protection can extend the cycle by the entry jitter. These intervals use the HAL millisecond clock; physical timing still needs measurement. Each invocation advances at most one phase, so a long stall extends the cycle rather than rapidly skipping amber. There is no hard real-time guarantee.
 
 ## Peripherals and latency limits
 
@@ -103,18 +103,3 @@ Run host tests with Python 3 and GCC on PATH:
 ```sh
 python tests/run_tests.py
 ```
-
-The suite compiles real application modules against a small HAL mock with warnings treated as errors. See [verification](docs/verification.md), [FSM diagrams](docs/fsm.md), and [review report](docs/final-review.md) for exact evidence and remaining work. Host tests do not verify physical GPIO transitions or peripheral timing.
-
-Before submission on hardware:
-
-- [ ] Scope PB3/PB5/PB4/PB10 during reset, startup and every phase change; verify decoding and no overlapping greens.
-- [ ] Measure TIM2 at 10 ms and the default 10-second cycle; inject application delays and verify full amber after a long stall.
-- [ ] Enter Manual from all four phases; exercise all six modes repeatedly.
-- [ ] Confirm/discard drafts; demonstrate both automatic corrections, impossible rollback, early Amber error, and BTN1 during Error Wait.
-- [ ] Test simultaneous and held buttons across mode transitions.
-- [ ] Verify Night 500 ms ON/OFF, Warning all-red, return ON, and Auto restart.
-- [ ] Disconnect/reconnect DHT20 and LCD; test stuck SDA/SCL, display backoff, stale readings and recovery.
-- [ ] Measure longest application execution with sensor/LCD/UART faults and confirm traffic outputs remain safe.
-
-Do not report hardware tests as passed until measured on the actual board.

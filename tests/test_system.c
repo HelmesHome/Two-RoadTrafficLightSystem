@@ -119,6 +119,25 @@ static void fsm_tests(void) {
         assert(count_TL1==expected_counts[i][0] && count_TL2==expected_counts[i][1]);
     }
     assert(get_auto_state()==1); /* full cycle 10000 ms */
+    for(int green_phase=1;green_phase<=3;green_phase+=2) {
+        for(unsigned wrap=0;wrap<2;wrap++) {
+            for(uint32_t late=0;late<10;late++) {
+                now_ms=wrap ? UINT32_MAX-1000U : 0U;
+                fsm_automatic_init(green_phase);
+                now_ms+=3000U+late;
+                uint32_t amber_started=now_ms;
+                fsm_automatic_run();
+                assert(get_auto_state()==green_phase+1 && phase_started_ms==amber_started);
+                assert(count_TL1==2 && count_TL2==2);
+                now_ms=amber_started+1999U;fsm_automatic_run();
+                assert(get_auto_state()==green_phase+1 && count_TL1==1 && count_TL2==1);
+                now_ms=amber_started+2000U;fsm_automatic_run();
+                assert(get_auto_state()==(green_phase==1 ? 3 : 1));
+            }
+        }
+    }
+    now_ms=0;fsm_automatic_init(2);now_ms=2003;fsm_automatic_run();
+    assert(get_auto_state()==3 && phase_started_ms==2000);
     now_ms=0; fsm_automatic_init(0); now_ms=3050; fsm_automatic_run(); assert(get_auto_state()==2);
     now_ms=5049; fsm_automatic_run(); assert(get_auto_state()==2); now_ms=5050; fsm_automatic_run(); assert(get_auto_state()==3);
     now_ms=50000; fsm_automatic_run(); assert(get_auto_state()==4); /* one transition despite long stall */
@@ -155,7 +174,7 @@ static void fsm_tests(void) {
     /* Timer started after earlier timer_run must receive its full lifetime. */
     now_ms=100;timer_init();now_ms=180;timer_set_ms(TIMER_ERROR_WAIT,100);now_ms=200;timer_run();assert(timer_get_remaining_ms(TIMER_ERROR_WAIT)==80);
     now_ms=UINT32_MAX-20;timer_set_ms(TIMER_ERROR_WAIT,30);now_ms=10;timer_run();assert(timer_is_expired(TIMER_ERROR_WAIT));
-    puts("FSM-01..17 PASS; cycle=10000ms; delayed green exit=3050ms, amber=2000ms; long stall advances one phase");
+    puts("FSM-01..17 PASS; Amber jitter 0..9ms both roads + tick wrap PASS; cycle=10000ms; delayed green exit=3050ms, amber=2000ms; long stall advances one phase");
 }
 static void peripheral_tests(void) {
     reset_sch();bus_fail=0;measurement_pending=0;memset(&DHT20_Data,0,sizeof DHT20_Data);

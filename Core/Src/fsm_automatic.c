@@ -24,7 +24,7 @@ static int count_TL1 = 0;
 static int count_TL2 = 0;
 static uint32_t phase_started_ms;
 
-static void auto_apply_outputs(void) {
+static void auto_apply_outputs(uint8_t restart_amber_clock) {
     switch (auto_state) {
         case AUTO_RED_GREEN: traffic_set_pair(TL_PAIR_RED_GREEN); break;
         case AUTO_RED_AMBER: traffic_set_pair(TL_PAIR_RED_AMBER); break;
@@ -33,6 +33,7 @@ static void auto_apply_outputs(void) {
         case AUTO_INIT:
         default:             traffic_set_pair(TL_PAIR_ALL_RED); break;
     }
+    if (restart_amber_clock) phase_started_ms = HAL_GetTick();
     LCD_Update_Traffic_Info(1, count_TL1, count_TL2);
 }
 
@@ -85,7 +86,7 @@ void fsm_automatic_init(int current_man_state) {
 
     timer_stop(TIMER_AUTO);
     phase_started_ms = HAL_GetTick();
-    auto_apply_outputs();
+    auto_apply_outputs(auto_state == AUTO_RED_AMBER || auto_state == AUTO_AMBER_RED);
 }
 
 static uint32_t auto_phase_ms(void) {
@@ -98,15 +99,16 @@ void fsm_automatic_run(void) {
         fsm_automatic_init(0);
         return;
     }
+    uint8_t entering_amber = 0;
     uint32_t now = HAL_GetTick();
     uint32_t duration = auto_phase_ms();
     uint32_t elapsed = now - phase_started_ms;
     if (elapsed >= duration) {
         uint32_t late = elapsed - duration;
         auto_state = (auto_state == AUTO_AMBER_RED) ? AUTO_RED_GREEN : auto_state + 1;
-        /* Carry sub-tick jitter only; a delayed dispatch must never skip phases.
-         * A stall >= one scheduler tick gives the next phase its full duration. */
-        phase_started_ms = (late < 10U) ? phase_started_ms + duration : now;
+        entering_amber = (auto_state == AUTO_RED_AMBER || auto_state == AUTO_AMBER_RED);
+        phase_started_ms = (!entering_amber && late < 10U)
+                           ? phase_started_ms + duration : now;
         elapsed = now - phase_started_ms;
         duration = auto_phase_ms();
     }
@@ -119,5 +121,5 @@ void fsm_automatic_run(void) {
         default:
             count_TL1 = count_TL2 = remaining; break;
     }
-    auto_apply_outputs();
+    auto_apply_outputs(entering_amber);
 }
