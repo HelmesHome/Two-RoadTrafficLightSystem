@@ -103,3 +103,23 @@ Run host tests with Python 3 and GCC on PATH:
 ```sh
 python tests/run_tests.py
 ```
+
+## M1 reusable Software Timer
+
+The instance-based C99 timer is in [`Libraries/SoftwareTimer`](Libraries/SoftwareTimer/README.md). Each context owns its state and accepts caller-provided millisecond timestamps; the library has no HAL/CMSIS dependency, global pool or heap allocation. Existing timer IDs and FSMs continue using a thin STM32 compatibility adapter.
+
+`python tests/run_tests.py` runs portable timer tests, a standalone example, adapter compatibility tests and the existing system regression. Both CubeIDE configurations include the new library; refresh/clean-build after checkout. The independent ARM build script also compiles it.
+
+See the [architecture/dependency audit and migration plan](docs/m1-architecture-audit.md) and [baseline, test/build results and memory comparison](docs/m1-verification.md). M1 changes only Software Timer; Scheduler, FSMs, Button, DHT20 and LCD remain at the stable PR #1 implementation. Physical hardware verification is still pending.
+
+## M2 reusable Scheduler
+
+[`Libraries/Scheduler`](Libraries/Scheduler/README.md) now provides caller-owned instances/task storage, configurable capacity, context callbacks and injected critical sections. The existing SCH API delegates through a type-safe bridge and STM32 PRIMASK adapter; TIM2, application task registrations and the six modes remain unchanged. Only the ISR tick update is O(1).
+
+`python tests/run_tests.py` includes portable Scheduler tests, the two-instance example and legacy compatibility tests alongside M1/system regression. See [M2 verification, resource comparison and remaining limits](docs/m2-verification.md). M1 audit/results remain historical baseline documents. Hardware validation is still pending.
+
+## M3 reusable Button and Digital Input
+
+[`Libraries/Button`](Libraries/Button/README.md) adds independent configurable button contexts over a small raw `DigitalInput` callback interface. The four-button adapter retains the board mapping, three-sample debounce, exact legacy hold/repeat polling behavior and block-until-release handling. FSM priorities and the M1/M2 implementations are unchanged.
+
+`python tests/run_tests.py` includes portable Button tests, standalone/direct Scheduler demos, a 100,000-sample legacy differential trace and simulated mode-transition inputs. See [M3 verification and ARM memory comparison](docs/m3-verification.md). Physical hardware verification remains pending.
