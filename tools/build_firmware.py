@@ -8,10 +8,10 @@ p=argparse.ArgumentParser();p.add_argument('--cc',default='arm-none-eabi-gcc');a
 cc=shutil.which(args.cc) or args.cc
 out=root/'build/firmware';out.mkdir(parents=True,exist_ok=True)
 flags=['-mcpu=cortex-m3','-mthumb','-mfloat-abi=soft','-std=gnu11','-g3','-O0','-DDEBUG','-DUSE_HAL_DRIVER','-DSTM32F103xB','-ffunction-sections','-fdata-sections','-Wall','-Wextra','--specs=nano.specs']
-for inc in ['Core/Inc','Drivers/STM32F1xx_HAL_Driver/Inc','Drivers/STM32F1xx_HAL_Driver/Inc/Legacy','Drivers/CMSIS/Device/ST/STM32F1xx/Include','Drivers/CMSIS/Include']:
+for inc in ['Core/Inc','Libraries/SoftwareTimer/Inc','Drivers/STM32F1xx_HAL_Driver/Inc','Drivers/STM32F1xx_HAL_Driver/Inc/Legacy','Drivers/CMSIS/Device/ST/STM32F1xx/Include','Drivers/CMSIS/Include']:
  flags+=['-I'+str(root/inc)]
 names=['hal','hal_cortex','hal_dma','hal_exti','hal_flash','hal_flash_ex','hal_gpio','hal_gpio_ex','hal_i2c','hal_pwr','hal_rcc','hal_rcc_ex','hal_tim','hal_tim_ex','hal_uart']
-sources=sorted(root.glob('Core/Src/*.c'))+[root/f'Drivers/STM32F1xx_HAL_Driver/Src/stm32f1xx_{n}.c' for n in names]+[root/'Core/Startup/startup_stm32f103rbtx.s']
+sources=sorted(root.glob('Core/Src/*.c'))+sorted(root.glob('Libraries/SoftwareTimer/Src/*.c'))+[root/f'Drivers/STM32F1xx_HAL_Driver/Src/stm32f1xx_{n}.c' for n in names]+[root/'Core/Startup/startup_stm32f103rbtx.s']
 objects=[]
 with (out/'build.log').open('w') as log:
  def run(cmd):

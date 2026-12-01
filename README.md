@@ -103,3 +103,11 @@ Run host tests with Python 3 and GCC on PATH:
 ```sh
 python tests/run_tests.py
 ```
+
+## M1 reusable Software Timer
+
+The instance-based C99 timer is in [`Libraries/SoftwareTimer`](Libraries/SoftwareTimer/README.md). Each context owns its state and accepts caller-provided millisecond timestamps; the library has no HAL/CMSIS dependency, global pool or heap allocation. Existing timer IDs and FSMs continue using a thin STM32 compatibility adapter.
+
+`python tests/run_tests.py` runs portable timer tests, a standalone example, adapter compatibility tests and the existing system regression. Both CubeIDE configurations include the new library; refresh/clean-build after checkout. The independent ARM build script also compiles it.
+
+See the [architecture/dependency audit and migration plan](docs/m1-architecture-audit.md) and [baseline, test/build results and memory comparison](docs/m1-verification.md). M1 changes only Software Timer; Scheduler, FSMs, Button, DHT20 and LCD remain at the stable PR #1 implementation. Physical hardware verification is still pending.
