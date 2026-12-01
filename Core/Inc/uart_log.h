@@ -7,7 +7,6 @@
 #ifndef INC_UART_LOG_H_
 #define INC_UART_LOG_H_
 
-#include "main.h"
 
 void uart_log(const char *fmt, ...);
 
