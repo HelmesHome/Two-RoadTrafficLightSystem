@@ -117,3 +117,9 @@ See the [architecture/dependency audit and migration plan](docs/m1-architecture-
 [`Libraries/Scheduler`](Libraries/Scheduler/README.md) now provides caller-owned instances/task storage, configurable capacity, context callbacks and injected critical sections. The existing SCH API delegates through a type-safe bridge and STM32 PRIMASK adapter; TIM2, application task registrations and the six modes remain unchanged. Only the ISR tick update is O(1).
 
 `python tests/run_tests.py` includes portable Scheduler tests, the two-instance example and legacy compatibility tests alongside M1/system regression. See [M2 verification, resource comparison and remaining limits](docs/m2-verification.md). M1 audit/results remain historical baseline documents. Hardware validation is still pending.
+
+## M3 reusable Button and Digital Input
+
+[`Libraries/Button`](Libraries/Button/README.md) adds independent configurable button contexts over a small raw `DigitalInput` callback interface. The four-button adapter retains the board mapping, three-sample debounce, exact legacy hold/repeat polling behavior and block-until-release handling. FSM priorities and the M1/M2 implementations are unchanged.
+
+`python tests/run_tests.py` includes portable Button tests, standalone/direct Scheduler demos, a 100,000-sample legacy differential trace and simulated mode-transition inputs. See [M3 verification and ARM memory comparison](docs/m3-verification.md). Physical hardware verification remains pending.

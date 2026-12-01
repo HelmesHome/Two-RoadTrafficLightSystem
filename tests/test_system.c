@@ -103,7 +103,7 @@ static void traffic_tests(void) {
     traffic_set_pair(TL_PAIR_GREEN_RED); TL2_Set_Green(); assert(road1==3 && road2==3);
     puts("TL-01..05 PASS; TL-06 startup statically checked by runner");
 }
-static void press(unsigned n) { button_flag[n]=1; fsm_global_run(); }
+static void press(unsigned n) { app_buttons[n].events |= BUTTON_EVENT_PRESS; fsm_global_run(); }
 static void advance(unsigned ms) { now_ms+=ms; timer_run(); }
 static void defaults(void) { red_duration=5;green_duration=3;amber_duration=2; }
 static void tuning_start(int r,int g,int amb) {
@@ -153,12 +153,12 @@ static void fsm_tests(void) {
     tuning_start(5,6,2);press(3);pending_green=0;advance(10000);fsm_global_run();
     assert(red_duration==5 && green_duration==3 && system_mode==3);
     tuning_commit_drafts(100,99,1);assert(red_duration==5);
-    tuning_start(5,6,2);press(3);button_flag[0]=button_flag[3]=1;fsm_global_run();assert(system_mode==3 && draft_green==6 && red_duration==5 && tune_substate==TUNE_STATE_EDIT);
+    tuning_start(5,6,2);press(3);app_buttons[0].events |= BUTTON_EVENT_PRESS;app_buttons[3].events |= BUTTON_EVENT_PRESS;fsm_global_run();assert(system_mode==3 && draft_green==6 && red_duration==5 && tune_substate==TUNE_STATE_EDIT);
     system_mode=4;fsm_tuning_init();draft_red=3;edit_val=5;press(3);assert(fsm_tuning_is_error_wait() && !err_can_auto_fix);
     system_mode=3;fsm_tuning_enter_session();edit_val=99;press(0);assert(system_mode==4 && draft_red==5);
     system_mode=3;fsm_tuning_init();edit_val=99;press(1);assert(edit_val==99);edit_val=1;press(2);assert(edit_val==1);
-    button_flag[1]=button_flag[2]=1;fsm_global_run();assert(edit_val==1);
-    button_flag[0]=button_flag[3]=1;fsm_global_run();assert(system_mode==4 && draft_red==5);
+    app_buttons[1].events |= BUTTON_EVENT_PRESS;app_buttons[2].events |= BUTTON_EVENT_PRESS;fsm_global_run();assert(edit_val==1);
+    app_buttons[0].events |= BUTTON_EVENT_PRESS;app_buttons[3].events |= BUTTON_EVENT_PRESS;fsm_global_run();assert(system_mode==4 && draft_red==5);
     system_mode=5;fsm_tuning_init();press(0);assert(system_mode==6 && road1==1 && road2==1);
     advance(499);fsm_global_run();assert(road1==1);advance(1);fsm_global_run();assert(road1==0 && road2==0);
     press(1);assert(road1==3 && !sw_timers[TIMER_NIGHT_BLINK].active);advance(1000);fsm_global_run();assert(road1==3);
@@ -205,4 +205,49 @@ static void peripheral_tests(void) {
     lcd_write_row_padded(0,"BUS BUSY");LCD_Service();assert(tx_calls==before && lcd_i2c_backoff);mock_bus_busy=0;
     puts("PER-01..07 PASS (mock I2C/UART; physical reconnection remains pending)");
 }
-int main(void) { scheduler_tests();traffic_tests();fsm_tests();peripheral_tests();puts("ALL HOST TESTS PASS");return 0; }
+/* Mock electrical traces through the production adapter and unchanged FSMs. */
+static void app_input(unsigned index, bool released) {
+    STM32DigitalInput *input=&button_inputs[index];
+    if(released) input->port->ODR |= input->pin;
+    else input->port->ODR &= ~input->pin;
+}
+static void app_polls(unsigned count) {
+    while(count--) {now_ms+=10;timer_run();button_reading();fsm_global_run();}
+}
+static void release_all(void) {for(unsigned i=0;i<4;i++) app_input(i,true);app_polls(3);}
+static void button_mode_tests(void) {
+    defaults();now_ms=0;timer_init();mock_a.ODR=mock_b.ODR=mock_c.ODR=0xFFFF;
+    button_init();system_mode=1;fsm_automatic_init(0);
+    app_input(0,false);app_polls(303);assert(system_mode==2);
+    release_all();app_input(1,false);app_polls(3);int phase=get_manual_state();
+    app_polls(300);assert(get_manual_state()==phase); /* Manual ignores repeats. */
+    app_input(0,false);app_polls(3);assert(system_mode==3);
+    app_polls(200);assert(edit_val==red_duration); /* Held BTN2 blocked at entry. */
+    release_all();int before=edit_val;
+    app_input(1,false);app_input(2,false);app_polls(203);assert(edit_val==before);
+    release_all();edit_val=99;
+    app_input(0,false);app_input(3,false);app_polls(3);
+    assert(system_mode==4 && draft_red==5);app_polls(200);assert(draft_amber==2);
+    release_all();app_input(1,false);app_polls(3);
+    app_input(0,false);app_polls(3);assert(system_mode==5);
+    app_polls(200);assert(edit_val==draft_green);
+    app_input(0,true);app_polls(3);app_input(2,false);app_polls(3);
+    app_input(0,false);app_polls(3);assert(system_mode==6);
+    app_polls(300);assert(night_submode==NIGHT_SUB_BLINK_AMBER);
+    release_all();app_input(1,false);app_polls(303);assert(night_submode==NIGHT_SUB_WARN_RED);
+    app_input(1,true);app_polls(3);app_input(1,false);app_polls(3);assert(night_submode==NIGHT_SUB_BLINK_AMBER);
+    app_input(0,false);app_polls(303);assert(system_mode==1);
+    release_all();
+    system_mode=3;fsm_tuning_enter_session();app_polls(3);edit_val=6;
+    app_input(3,false);app_polls(3);assert(draft_red==6);edit_val=7;
+    app_polls(300);assert(draft_red==6); /* Held confirm never reconfirms edit. */
+    app_input(0,false);app_polls(3);assert(system_mode==4);app_polls(150);assert(draft_amber==2);
+    release_all();
+    tuning_start(5,6,2);app_polls(3);app_input(3,false);app_polls(3);
+    assert(fsm_tuning_is_error_wait());app_polls(200);
+    app_input(0,false);app_polls(3);assert(system_mode==3 && draft_green==6);
+    app_polls(200);assert(system_mode==3 && draft_green==6 && red_duration==5);
+    release_all();app_input(1,false);app_polls(3);assert(edit_val==6);
+    puts("BTN-R32..38 PASS (mock GPIO traces: priorities, all held buttons, Error Wait, Manual/Night)");
+}
+int main(void) { scheduler_tests();traffic_tests();fsm_tests();peripheral_tests();button_mode_tests();puts("ALL HOST TESTS PASS");return 0; }
