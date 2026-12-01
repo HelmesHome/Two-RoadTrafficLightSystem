@@ -78,6 +78,8 @@ void fsm_night_run(void) { night_updates++;fsm_night_run_impl(); }
 #include "../Core/Src/global.c"
 #include "../Core/Src/dht20.c"
 #include "../Core/Src/uart_log.c"
+#define measurement_pending application_sensor.pending
+#define dht20_calc_crc8 DHT20_CRC8
 /* Test-only fixture: set up an independent mode-engine lifetime. It replaces
  * former raw system_mode writes; production transitions always use the API. */
 static void fixture_mode(uint8_t mode, bool fresh_session) {
@@ -224,7 +226,7 @@ static void fsm_tests(void) {
     puts("FSM-01..17 PASS; Amber jitter 0..9ms both roads + tick wrap PASS; cycle=10000ms; delayed green exit=3050ms, amber=2000ms; long stall advances one phase");
 }
 static void peripheral_tests(void) {
-    reset_sch();bus_fail=0;measurement_pending=0;memset(&DHT20_Data,0,sizeof DHT20_Data);
+    reset_sch();bus_fail=0;assert(DHT20_Configure(&application_sensor,STM32_AppI2CBus(),0x38,3));sensor_configured=true;
     uint8_t frame[7]={0x18,0x80,0,0x06,0,0,0};memcpy(sensor_frame,frame,7);sensor_frame[6]=dht20_calc_crc8(sensor_frame,6);
     Task_DHT20_Trigger();assert(measurement_pending && legacy_scheduler.count==1);Task_DHT20_Trigger();assert(legacy_scheduler.count==1);
     ticks(9);SCH_Dispatch_Tasks();assert(!DHT20_Data.valid);ticks(1);SCH_Dispatch_Tasks();assert(DHT20_Data.valid && DHT20_Data.Humidity==50.0f && DHT20_Data.Temperature==25.0f);
