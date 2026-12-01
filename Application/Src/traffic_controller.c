@@ -1,0 +1,144 @@
+#include "traffic_internal.h"
+#include "uart_log.h"
+#include <stddef.h>
+#include <string.h>
+
+TrafficControllerConfig TrafficController_DefaultConfig(void) {
+    TrafficControllerConfig config={0};
+    config.timing=(TrafficTiming){5,3,2};
+    config.sensor_address=0x38;config.display_address=0x21;
+    config.sensor_timeout_ms=3;config.display_timeout_ms=2;config.display_retry_ms=500;
+    config.debounce_samples=3;config.hold_samples=101;config.repeat_samples=51;
+    config.active_low=true;config.repeat_enabled=true;config.poll_ms=10;
+    return config;
+}
+static bool valid_config(const TrafficControllerConfig *c) {
+    if(!c || !c->clock.now_ms || !c->init_delay.wait_ms || !c->bus.write || !c->bus.read || !c->output.write)return false;
+    if(!c->scheduler || !c->scheduler->tasks || !c->scheduler->capacity || !c->scheduler->critical.enter || !c->scheduler->critical.exit)return false;
+    if(c->poll_ms!=10 || !c->debounce_samples || (c->repeat_enabled && (!c->hold_samples || !c->repeat_samples)))return false;
+    if(c->sensor_address>127 || c->display_address>127 || c->display_retry_ms>INT32_MAX)return false;
+    if(c->timing.red<1 || c->timing.red>99 || c->timing.green<1 || c->timing.green>99 || c->timing.amber<1 || c->timing.amber>99 || c->timing.red!=c->timing.green+c->timing.amber)return false;
+    for(unsigned i=0;i<4;i++)if(!c->inputs[i].read)return false;
+    return true;
+}
+void tc_clear_buttons(TrafficController *self) {
+    for(unsigned i=0;i<4;i++)Button_BlockUntilRelease(&self->buttons[i]);
+}
+void tc_row(TrafficController *self,uint8_t row,const char *text) { (void)LCD1602_SetRow(&self->display,row,text); }
+void tc_set_pair(TrafficController *self,Traffic_Pair_State state) {
+    switch(state) {
+        case TL_PAIR_RED_GREEN: (void)TrafficPair_SetPair(&self->traffic,3,2);break;
+        case TL_PAIR_RED_AMBER: (void)TrafficPair_SetPair(&self->traffic,3,1);break;
+        case TL_PAIR_GREEN_RED:
+        case TL_PAIR_TUNE_GREEN_ON: (void)TrafficPair_SetPair(&self->traffic,2,3);break;
+        case TL_PAIR_AMBER_RED: (void)TrafficPair_SetPair(&self->traffic,1,3);break;
+        case TL_PAIR_ALL_AMBER: (void)TrafficPair_SetPair(&self->traffic,1,1);break;
+        case TL_PAIR_TUNE_GREEN_OFF: (void)TrafficPair_SetPair(&self->traffic,0,3);break;
+        case TL_PAIR_OFF: (void)TrafficPair_SetPair(&self->traffic,0,0);break;
+        default: (void)TrafficPair_SetPair(&self->traffic,3,3);break;
+    }
+}
+void tc_fail(TrafficController *self) {
+    self->faulted=true;tc_set_pair(self,TL_PAIR_ALL_RED);
+}
+TrafficControllerResult TrafficController_Init(TrafficController *self,const TrafficControllerConfig *config) {
+    if(!self || !valid_config(config))return TC_INVALID;
+    if(self->initialized || self->updating || self->mode_fsm.current)return TC_ALREADY_INITIALIZED;
+    /* Validation above covers every native Configure/Init precondition. No
+     * large temporary controller copy, and no I/O before validation succeeds. */
+    *self=(TrafficController)TRAFFIC_CONTROLLER_INITIALIZER;
+    self->clock=config->clock;self->scheduler=config->scheduler;self->timing=config->timing;
+    self->manual.state=MAN_RED_GREEN;self->night.blink_on=1;
+    self->tuning.draft_red=config->timing.red;self->tuning.draft_green=config->timing.green;
+    self->tuning.draft_amber=config->timing.amber;self->tuning.edit_val=config->timing.red;
+    self->tuning.led_toggle=1;self->tuning.err_return_mode=5;
+    memcpy(self->tuning.err_reason,"ERR: R != G + A",16);
+    for(unsigned i=0;i<TC_TIMER_COUNT;i++)SoftwareTimer_Init(&self->timers[i]);
+    for(unsigned i=0;i<4;i++) {
+        ButtonConfig button={config->inputs[i],config->hold_samples,config->repeat_samples,config->debounce_samples,config->active_low,config->repeat_enabled};
+        (void)Button_Init(&self->buttons[i],&button);
+    }
+    (void)TrafficPair_Configure(&self->traffic,config->output);
+    tc_set_pair(self,TL_PAIR_ALL_RED);
+    (void)LCD1602_Configure(&self->display,config->bus,config->clock,config->display_address,config->display_timeout_ms,config->display_retry_ms);
+    (void)DHT20_Configure(&self->sensor,config->bus,config->sensor_address,config->sensor_timeout_ms);
+    self->display_init_result=LCD1602_Initialize(&self->display,config->init_delay);
+    IOResult clear=LCD1602_Clear(&self->display,config->init_delay);
+    if(self->display_init_result==IO_OK)self->display_init_result=clear;
+    self->sensor_init_result=DHT20_Initialize(&self->sensor,config->init_delay);
+    if(self->sensor_init_result==DHT20_INIT_INCOMPLETE)uart_log("[DHT20] Calibration reset incomplete\r\n");
+    else if(self->sensor_init_result!=DHT20_OK)uart_log("[DHT20] Init probe failed\r\n");
+    else if((self->sensor.startup_status&0x18)!=0x18)uart_log("[DHT20] Calibration reset done (status=0x%02X)\r\n",self->sensor.startup_status);
+    else uart_log("[DHT20] Ready (status=0x%02X)\r\n",self->sensor.startup_status);
+    tc_modes_init(self);tc_present_update_environment(self);
+    if(self->faulted)return TC_FAULT;
+    self->initialized=true;return TC_OK;
+}
+const TrafficTiming *TrafficController_GetTiming(const TrafficController *self) { return self && self->initialized?&self->timing:NULL; }
+TrafficControllerResult TrafficController_Update(TrafficController *self) {
+    if(!self || !self->initialized)return TC_NOT_INITIALIZED;
+    if(self->faulted)return TC_FAULT;
+    if(self->updating || self->mode_fsm.updating || self->mode_fsm.transitioning) { tc_fail(self);return TC_FAULT; }
+    self->updating=true;
+    uint32_t now=tc_now(self);
+    for(unsigned i=0;i<TC_TIMER_COUNT;i++)SoftwareTimer_Update(&self->timers[i],now);
+    for(unsigned i=0;i<4;i++)Button_Update(&self->buttons[i]);
+    tc_modes_run(self);
+    if(!self->faulted) {
+        uint8_t mode=TrafficController_GetMode(self);
+        if(!((mode>=3 && mode<=5) && tc_tuning_is_error_wait(self)))tc_present_update_environment(self);
+        (void)LCD1602_Service(&self->display);
+    }
+    self->updating=false;return self->faulted?TC_FAULT:TC_OK;
+}
+void TrafficController_Task(void *context) { (void)TrafficController_Update(context); }
+TrafficControllerResult TrafficController_Start(TrafficController *self) {
+    if(!self || !self->initialized)return TC_NOT_INITIALIZED;
+    if(self->faulted)return TC_FAULT;
+    if(self->started)return TC_ALREADY_STARTED;
+    self->app_task=Scheduler_AddTask(self->scheduler,TrafficController_Task,self,0,1);
+    if(self->app_task)self->trigger_task=Scheduler_AddTask(self->scheduler,TrafficController_SensorTrigger,self,5,400);
+    if(!self->app_task || !self->trigger_task) {
+        if(self->app_task)(void)Scheduler_DeleteTask(self->scheduler,self->app_task);
+        self->app_task=self->trigger_task=0;tc_set_pair(self,TL_PAIR_ALL_RED);
+        uart_log("[SCH] Essential app registration failed\r\n");return TC_TASK_FAILURE;
+    }
+    self->started=true;return TC_OK;
+}
+void TrafficController_Stop(TrafficController *self) {
+    if(!self || !self->initialized)return;
+    if(self->app_task)(void)Scheduler_DeleteTask(self->scheduler,self->app_task);
+    if(self->trigger_task)(void)Scheduler_DeleteTask(self->scheduler,self->trigger_task);
+    if(self->fetch_task)(void)Scheduler_DeleteTask(self->scheduler,self->fetch_task);
+    self->app_task=self->trigger_task=self->fetch_task=0;self->started=false;
+    DHT20_Cancel(&self->sensor);tc_set_pair(self,TL_PAIR_ALL_RED);
+}
+static void report_sensor_error(TrafficController *self,const char *reason) {
+    if(self->sensor.measurement.error_count==2)uart_log("[DHT20] Sensor stale (%s)\r\n",reason);
+}
+void TrafficController_SensorTrigger(void *context) {
+    TrafficController *self=context;
+    if(!self || !self->started || self->faulted)return;
+    DHT20Result result=DHT20_Trigger(&self->sensor);
+    if(result==DHT20_ALREADY_PENDING)return;
+    if(result!=DHT20_OK) { report_sensor_error(self,result==DHT20_BUS_BUSY?"bus busy":"I2C TX fail");return; }
+    self->fetch_task=Scheduler_AddTask(self->scheduler,TrafficController_SensorFetch,self,10,0);
+    if(!self->fetch_task) {
+        DHT20_Cancel(&self->sensor);DHT20_RecordFailure(&self->sensor);
+        report_sensor_error(self,"fetch registration failed");uart_log("[DHT20] Fetch registration failed\r\n");
+    }
+}
+void TrafficController_SensorFetch(void *context) {
+    TrafficController *self=context;
+    if(!self || !self->started || self->faulted)return;
+    self->fetch_task=0;DHT20Result result=DHT20_Fetch(&self->sensor);
+    if(result==DHT20_NO_PENDING)return;
+    if(result!=DHT20_OK) {
+        const char *reason=result==DHT20_BAD_STATUS?"busy/uncalibrated":result==DHT20_BAD_CRC?"CRC mismatch":result==DHT20_BUS_BUSY?"bus busy":"I2C RX fail";
+        report_sensor_error(self,reason);return;
+    }
+    const DHT20Measurement *data=DHT20_Latest(&self->sensor);
+    int32_t t10=(int32_t)(data->Temperature*10.0f+(data->Temperature>=0?0.5f:-0.5f));
+    int32_t h10=(int32_t)(data->Humidity*10.0f+0.5f),absolute=t10<0?-t10:t10;
+    uart_log("[DHT20] T=%s%ld.%ldC H=%ld.%ld%%\r\n",t10<0?"-":"",(long)(absolute/10),(long)(absolute%10),(long)(h10/10),(long)(h10%10));
+}
