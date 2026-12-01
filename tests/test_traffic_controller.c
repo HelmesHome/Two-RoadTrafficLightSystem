@@ -4,10 +4,15 @@
 #include <stdio.h>
 #include <string.h>
 void uart_log(const char *format,...) { (void)format; }
-typedef struct { MockDeviceBus bus;bool levels[4];unsigned outputs;uint8_t first,second; } Board;
+typedef struct { MockDeviceBus bus;bool levels[4];unsigned outputs;uint8_t first,second;TrafficController *reenter;bool nested_transition,attempted; } Board;
 static bool input_level(void *context) { return *(bool *)context; }
 static void output_pair(void *context,uint8_t first,uint8_t second) {
     Board *b=context;assert(!(first==2 && second==2));b->outputs++;b->first=first;b->second=second;
+    if(b->reenter && !b->attempted) {
+        b->attempted=true;
+        if(b->nested_transition)assert(!TrafficController_Transition(b->reenter,3,MODE_ADVANCE));
+        else assert(TrafficController_Update(b->reenter)==TC_FAULT);
+    }
 }
 static uintptr_t enter(void *context) { (void)context;return 0; }
 static void leave(void *context,uintptr_t previous) { (void)context;assert(previous==0); }
@@ -36,6 +41,21 @@ int main(void) {
     TrafficController one=TRAFFIC_CONTROLLER_INITIALIZER,two=TRAFFIC_CONTROLLER_INITIALIZER;
     TrafficControllerConfig ca=config(&a,&sa,tasks_a,10),cb=config(&b,&sb,tasks_b,10);
     cb.timing=(TrafficTiming){9,6,3};sample_frame(&b,262144,445644);
+    assert(!TrafficController_GetMode(NULL) && !TrafficController_GetTiming(NULL));
+    for(unsigned invalid=0;invalid<8;invalid++) {
+        TrafficControllerConfig bad=ca;
+        switch(invalid) {
+            case 0:bad.clock.now_ms=NULL;break;
+            case 1:bad.init_delay.wait_ms=NULL;break;
+            case 2:bad.bus.read=NULL;break;
+            case 3:bad.output.write=NULL;break;
+            case 4:bad.scheduler=NULL;break;
+            case 5:bad.timing.red=99;break;
+            case 6:bad.display_address=128;break;
+            default:bad.hold_samples=0;break;
+        }
+        assert(TrafficController_Init(&one,&bad)==TC_INVALID && !one.initialized && !a.outputs && !a.bus.calls);
+    }
     assert(TrafficController_Update(&one)==TC_NOT_INITIALIZED && TrafficController_Start(&one)==TC_NOT_INITIALIZED);
     ca.inputs[0].read=NULL;assert(TrafficController_Init(&one,&ca)==TC_INVALID && !a.outputs);ca.inputs[0].read=input_level;
     assert(TrafficController_Init(&one,&ca)==TC_OK && TrafficController_Init(&two,&cb)==TC_OK);
@@ -48,7 +68,11 @@ int main(void) {
     assert(TrafficController_Start(&one)==TC_OK && TrafficController_Start(&two)==TC_OK);
     assert(TrafficController_Start(&one)==TC_ALREADY_STARTED && sa.count==2);
     assert(Scheduler_Dispatch(&sa)==SCHEDULER_OK && Scheduler_Dispatch(&sb)==SCHEDULER_OK);
-    ticks(&a,&sa,15);ticks(&b,&sb,15);
+    ticks(&a,&sa,4);assert(!one.sensor.pending && !one.sensor.measurement.valid);
+    ticks(&a,&sa,1);assert(one.sensor.pending && one.fetch_task && !one.sensor.measurement.valid);
+    ticks(&a,&sa,9);assert(one.sensor.pending && !one.sensor.measurement.valid);
+    ticks(&a,&sa,1);assert(!one.sensor.pending && !one.fetch_task);
+    ticks(&b,&sb,15);
     assert(one.sensor.measurement.valid && two.sensor.measurement.valid);
     assert(one.sensor.measurement.Humidity==50 && two.sensor.measurement.Humidity==25);
     assert(strcmp(one.display.desired[1],two.display.desired[1]));
@@ -88,7 +112,11 @@ int main(void) {
     assert(TrafficController_Update(&one)==TC_FAULT);TrafficController_Stop(&one);TrafficController_Stop(&two);
     /* Roll back partial registration; retry on the same initialized lifetime. */
     one=(TrafficController)TRAFFIC_CONTROLLER_INITIALIZER;ca=config(&a,&sa,tasks_a,1);
-    assert(TrafficController_Init(&one,&ca)==TC_OK && TrafficController_Start(&one)==TC_TASK_FAILURE);
+    assert(TrafficController_Init(&one,&ca)==TC_OK);
+    uint32_t existing=Scheduler_AddTask(&sa,noop,NULL,100,0);assert(existing);
+    assert(TrafficController_Start(&one)==TC_TASK_FAILURE && sa.count==1);
+    assert(Scheduler_DeleteTask(&sa,existing));
+    assert(TrafficController_Start(&one)==TC_TASK_FAILURE);
     assert(sa.count==0 && !one.started && !one.app_task && !one.trigger_task && a.first==3 && a.second==3);
     assert(Scheduler_Init(&sa,tasks_a,10,(SchedulerCritical){enter,leave,NULL}));
     assert(TrafficController_Start(&one)==TC_OK);TrafficController_Stop(&one);
@@ -97,6 +125,23 @@ int main(void) {
     assert(TrafficController_Init(&one,&ca)==TC_OK && one.sensor_init_result==DHT20_IO_ERROR && one.display_init_result==IO_ERROR);
     a.bus.tx_result=IO_OK;assert(TrafficController_Update(&one)==TC_OK && a.first==3 && a.second==2);
     one.updating=true;assert(TrafficController_Update(&one)==TC_FAULT && one.faulted && a.first==3 && a.second==3);
+    TrafficController_Stop(&one);
+    for(unsigned nested=0;nested<2;nested++) {
+        one=(TrafficController)TRAFFIC_CONTROLLER_INITIALIZER;ca=config(&a,&sa,tasks_a,10);
+        assert(TrafficController_Init(&one,&ca)==TC_OK);
+        a.reenter=&one;a.nested_transition=nested!=0;
+        if(nested)assert(!TrafficController_Transition(&one,2,MODE_ADVANCE));
+        else assert(TrafficController_Update(&one)==TC_FAULT);
+        assert(a.attempted && one.faulted && a.first==3 && a.second==3 && one.traffic.road1==3 && one.traffic.road2==3);
+        TrafficController_Stop(&one);
+    }
+    one=(TrafficController)TRAFFIC_CONTROLLER_INITIALIZER;ca=config(&a,&sa,tasks_a,10);
+    assert(TrafficController_Init(&one,&ca)==TC_OK);
+    const FSMState unknown={0};one.mode_fsm.current=&unknown; /* Fault injection only. */
+    unsigned before_recovery=a.outputs;a.bus.now+=20000;
+    assert(TrafficController_Update(&one)==TC_OK && TrafficController_GetMode(&one)==1);
+    assert(one.automatic.state==AUTO_RED_GREEN && one.automatic.count1==5 && one.automatic.started_ms==a.bus.now);
+    assert(a.outputs==before_recovery+2); /* All-red then one Init, no destination Update. */
     puts("M6 public API/init/six modes/native scheduling/failures/two-controller isolation PASS");
     return 0;
 }

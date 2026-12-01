@@ -3,6 +3,7 @@
 #include "dht20.h"
 #include "reusable_lcd1602.h"
 #include "device_io_stm32.h"
+#include "device_io_compat.h"
 #include <stdio.h>
 static LCD1602Device application_display;
 static bool display_configured;

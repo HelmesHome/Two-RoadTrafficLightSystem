@@ -22,16 +22,11 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
-#include "lcd.h"
-#include "scheduler.h"
-#include "software_timer.h"
-#include "fsm_automatic.h"
-#include "fsm_tuning.h"
-#include "global.h"
-#include "dht20.h"
-#include "button.h"
+#include "traffic_controller.h"
+#include "device_io_stm32.h"
+#include "digital_input_stm32.h"
+#include "scheduler_platform.h"
 #include "uart_log.h"
-#include "traffic_light.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -56,6 +51,15 @@ TIM_HandleTypeDef htim2;
 UART_HandleTypeDef huart2;
 
 /* USER CODE BEGIN PV */
+static TrafficController traffic_controller=TRAFFIC_CONTROLLER_INITIALIZER;
+static Scheduler runtime_scheduler;
+static SchedulerTask runtime_tasks[10];
+static STM32I2CBus board_i2c={&hi2c1};
+static STM32TrafficOutput board_outputs={GPIOB,TL1_A_Pin,TL1_B_Pin,TL2_A_Pin,TL2_B_Pin};
+static STM32DigitalInput board_inputs[4]={
+    {BTN_1_GPIO_Port,BTN_1_Pin},{BTN_2_GPIO_Port,BTN_2_Pin},
+    {BTN_3_GPIO_Port,BTN_3_Pin},{BTN_4_GPIO_Port,BTN_4_Pin}
+};
 
 /* USER CODE END PV */
 
@@ -71,18 +75,12 @@ static void MX_I2C1_Init(void);
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
-void app_task_10ms(void) {
-    timer_run();
-    button_reading();
-    fsm_global_run();
-    if (!((system_mode >= 3 && system_mode <= 5) && fsm_tuning_is_error_wait())) {
-        LCD_Update_Environment();
-    }
-    LCD_Service();
+static void board_all_red(void) {
+    TrafficPairOutput output=STM32_TrafficOutput(&board_outputs);
+    if(output.write)output.write(output.context,3,3);
 }
-
-void Task_Heartbeat_LED(void) {
-    HAL_GPIO_TogglePin(LD2_GPIO_Port, LD2_Pin);
+static void heartbeat(void *context) {
+    HAL_GPIO_TogglePin((GPIO_TypeDef *)context,LD2_Pin);
 }
 /* USER CODE END 0 */
 
@@ -118,48 +116,26 @@ int main(void)
   MX_TIM2_Init();
   MX_I2C1_Init();
   /* USER CODE BEGIN 2 */
-  timer_init();
-  button_init();
-  lcd_init();
-  lcd_clear();
-  DHT20_Init();
-  fsm_global_init();
-  LCD_Update_Environment();
-  SCH_Init();
-
-  if (SCH_Add_Task(app_task_10ms, 0, 1) == NO_TASK_ID) {
-      traffic_set_pair(TL_PAIR_ALL_RED);
-      uart_log("[SCH] Essential app registration failed\r\n");
-      Error_Handler();
-  }
-  if (SCH_Add_Task(Task_Heartbeat_LED, 0, 50) == NO_TASK_ID)
+  if(!Scheduler_Init(&runtime_scheduler,runtime_tasks,10,Scheduler_STM32Critical()))Error_Handler();
+  TrafficControllerConfig config=TrafficController_DefaultConfig();
+  config.clock=STM32_Clock();config.init_delay=STM32_InitDelay();
+  config.bus=STM32_I2CBus(&board_i2c);config.output=STM32_TrafficOutput(&board_outputs);
+  config.scheduler=&runtime_scheduler;
+  for(unsigned i=0;i<4;i++)config.inputs[i]=DigitalInput_STM32(&board_inputs[i]);
+  if(TrafficController_Init(&traffic_controller,&config)!=TC_OK ||
+     TrafficController_Start(&traffic_controller)!=TC_OK)Error_Handler();
+  if(!Scheduler_AddTask(&runtime_scheduler,heartbeat,LD2_GPIO_Port,0,50))
       uart_log("[SCH] Heartbeat registration failed\r\n");
-  if (SCH_Add_Task(Task_DHT20_Trigger, 5, 400) == NO_TASK_ID)
-      uart_log("[SCH] DHT trigger registration failed\r\n");
-  uart_log("[SYS] Traffic Light Ready (R=%02d G=%02d A=%02d)\r\n",
-           red_duration, green_duration, amber_duration);
-  if (HAL_TIM_Base_Start_IT(&htim2) != HAL_OK) {
-      traffic_set_pair(TL_PAIR_ALL_RED);
-      Error_Handler();
-  }
-
-
-//  lcd_put_cur(0, 0);
-//  lcd_send_string("LCD TEST OK!");
-// 	tìm address của I2C
-//  uint8_t found[8]; int n = 0;
-//  for (uint8_t addr = 1; addr < 128; addr++) {
-//  if (HAL_I2C_IsDeviceReady(&hi2c1, addr << 1, 1, 10) == HAL_OK)
-//  if (n < 8) found[n++] = addr; // set a breakpoint to inspect the found array
-//  }
-  // ĐẶT BREAKPOINT TẠI DÒNG NÀY:
+  const TrafficTiming *timing=TrafficController_GetTiming(&traffic_controller);
+  uart_log("[SYS] Traffic Light Ready (R=%02d G=%02d A=%02d)\r\n",timing->red,timing->green,timing->amber);
+  if(HAL_TIM_Base_Start_IT(&htim2)!=HAL_OK)Error_Handler();
   /* USER CODE END 2 */
 
   /* Infinite loop */
   /* USER CODE BEGIN WHILE */
   while (1)
   {
-	  SCH_Dispatch_Tasks();
+	  if(Scheduler_Dispatch(&runtime_scheduler)!=SCHEDULER_OK || traffic_controller.faulted)Error_Handler();
 
     /* USER CODE END WHILE */
 
@@ -336,7 +312,7 @@ static void MX_GPIO_Init(void)
   HAL_GPIO_WritePin(LD2_GPIO_Port, LD2_Pin, GPIO_PIN_RESET);
 
   /*Configure GPIO pin Output Level */
-  traffic_set_pair(TL_PAIR_ALL_RED);
+  board_all_red();
 
   /*Configure GPIO pin : B1_Pin */
   GPIO_InitStruct.Pin = B1_Pin;
@@ -385,7 +361,7 @@ static void MX_GPIO_Init(void)
 /* USER CODE BEGIN 4 */
 void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim) {
     if (htim->Instance == TIM2) {
-        SCH_Update();
+        Scheduler_UpdateISR(&runtime_scheduler);
     }
 }
 /* USER CODE END 4 */
@@ -398,7 +374,7 @@ void Error_Handler(void)
 {
   /* USER CODE BEGIN Error_Handler_Debug */
   /* Keep fatal runtime failures at a defined safe indication. */
-  if (__HAL_RCC_GPIOB_IS_CLK_ENABLED()) traffic_set_pair(TL_PAIR_ALL_RED);
+  if (__HAL_RCC_GPIOB_IS_CLK_ENABLED()) board_all_red();
   __disable_irq();
   while (1)
   {

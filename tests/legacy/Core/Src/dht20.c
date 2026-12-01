@@ -1,5 +1,6 @@
 #include "dht20.h"
 #include "device_io_stm32.h"
+#include "device_io_compat.h"
 #include "scheduler.h"
 #include "uart_log.h"
 static DHT20Device application_sensor;

@@ -31,21 +31,22 @@ HAL_StatusTypeDef HAL_I2C_Master_Receive(I2C_HandleTypeDef *h, uint16_t a, uint8
 HAL_StatusTypeDef HAL_UART_Transmit(UART_HandleTypeDef *h, uint8_t *b, uint16_t n, uint32_t t) {
     (void)h;(void)b;(void)n;(void)t; return HAL_OK;
 }
-#include "../Core/Src/scheduler.c"
-#include "../Core/Src/traffic_light.c"
+#include "legacy/Core/Src/device_io_compat.c"
+#include "legacy/Core/Src/scheduler.c"
+#include "legacy/Core/Src/traffic_light.c"
 #define timer_set_ms timer_set_ms_impl
 #define timer_stop timer_stop_impl
-#include "../Core/Src/software_timer.c"
+#include "legacy/Core/Src/software_timer.c"
 #undef timer_set_ms
 #undef timer_stop
 static unsigned timer_starts[MAX_SW_TIMERS], timer_stops[MAX_SW_TIMERS];
 void timer_set_ms(uint8_t index,uint32_t duration) { if(index<MAX_SW_TIMERS)timer_starts[index]++;timer_set_ms_impl(index,duration); }
 void timer_stop(uint8_t index) { if(index<MAX_SW_TIMERS)timer_stops[index]++;timer_stop_impl(index); }
-#include "../Core/Src/button.c"
-#include "../Core/Src/lcd.c"
+#include "legacy/Core/Src/button.c"
+#include "legacy/Core/Src/lcd.c"
 #define fsm_automatic_init fsm_automatic_init_impl
 #define fsm_automatic_run fsm_automatic_run_impl
-#include "../Core/Src/fsm_automatic.c"
+#include "legacy/Core/Src/fsm_automatic.c"
 #undef fsm_automatic_init
 #undef fsm_automatic_run
 static unsigned automatic_inits, automatic_updates;
@@ -53,7 +54,7 @@ void fsm_automatic_init(int phase) { automatic_inits++;fsm_automatic_init_impl(p
 void fsm_automatic_run(void) { automatic_updates++;fsm_automatic_run_impl(); }
 #define fsm_manual_init fsm_manual_init_impl
 #define fsm_manual_run fsm_manual_run_impl
-#include "../Core/Src/fsm_manual.c"
+#include "legacy/Core/Src/fsm_manual.c"
 #undef fsm_manual_init
 #undef fsm_manual_run
 static unsigned manual_inits, manual_updates;
@@ -61,7 +62,7 @@ void fsm_manual_init(int phase) { manual_inits++;fsm_manual_init_impl(phase); }
 void fsm_manual_run(void) { manual_updates++;fsm_manual_run_impl(); }
 #define fsm_tuning_run fsm_tuning_run_impl
 #define fsm_tuning_enter_session fsm_tuning_enter_session_impl
-#include "../Core/Src/fsm_tuning.c"
+#include "legacy/Core/Src/fsm_tuning.c"
 #undef fsm_tuning_run
 #undef fsm_tuning_enter_session
 static unsigned tuning_updates, tuning_sessions;
@@ -69,14 +70,14 @@ void fsm_tuning_run(void) { tuning_updates++;fsm_tuning_run_impl(); }
 void fsm_tuning_enter_session(void) { tuning_sessions++;fsm_tuning_enter_session_impl(); }
 #define fsm_night_init fsm_night_init_impl
 #define fsm_night_run fsm_night_run_impl
-#include "../Core/Src/fsm_night.c"
+#include "legacy/Core/Src/fsm_night.c"
 #undef fsm_night_init
 #undef fsm_night_run
 static unsigned night_inits, night_updates;
 void fsm_night_init(void) { night_inits++;fsm_night_init_impl(); }
 void fsm_night_run(void) { night_updates++;fsm_night_run_impl(); }
-#include "../Core/Src/global.c"
-#include "../Core/Src/dht20.c"
+#include "legacy/Core/Src/global.c"
+#include "legacy/Core/Src/dht20.c"
 #include "../Core/Src/uart_log.c"
 #define road1 application_traffic.road1
 #define road2 application_traffic.road2

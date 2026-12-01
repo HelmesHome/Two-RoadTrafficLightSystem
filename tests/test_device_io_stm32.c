@@ -18,7 +18,7 @@ HAL_StatusTypeDef HAL_I2C_Master_Receive(I2C_HandleTypeDef *h,uint16_t address,u
 }
 int main(void) {
  STM32I2CBus bad={0};assert(!STM32_I2CBus(NULL).write && !STM32_I2CBus(&bad).write);
- I2CBus bus=STM32_AppI2CBus();uint8_t bytes[7]={0};
+ STM32I2CBus binding={&hi2c1};I2CBus bus=STM32_I2CBus(&binding);uint8_t bytes[7]={0};
  assert(bus.write(bus.context,0x38,bytes,3,3)==IO_OK);
  assert(last_address==0x70 && last_length==3 && last_timeout==3);
  assert(bus.read(bus.context,0x21,bytes,7,2)==IO_OK && last_address==0x42 && last_timeout==2);

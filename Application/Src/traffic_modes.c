@@ -117,7 +117,7 @@ bool TrafficController_Transition(TrafficController *self, uint8_t destination, 
     self->change = (ModeContext){reason, source};
     FSMStatus status = source == destination ? FSM_Reenter(&self->mode_fsm)
                                              : FSM_Transition(&self->mode_fsm, &mode_states[destination - 1]);
-    if (status != FSM_OK) { tc_fail(self); return false; }
+    if (status != FSM_OK || self->faulted) { tc_fail(self); return false; }
     return true;
 }
 

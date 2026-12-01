@@ -82,6 +82,7 @@ for label,source_root,m4 in [('m3',base,False),('m4',root,True)]:
  harness=work/(label+'_trace.c')
  harness.write_text(trace.replace('TEST_SYSTEM_PATH',(source_root/'tests/test_system.c').as_posix()))
  includes=['tests/mocks','Core/Inc','Libraries/SoftwareTimer/Inc','Libraries/Scheduler/Inc','Libraries/Button/Inc','Libraries/DigitalInput/Inc']
+ if (source_root/'tests/legacy/Core/Inc').exists():includes+=['tests/legacy/Core/Inc']
  sources=['Libraries/SoftwareTimer/Src/sw_timer.c','Libraries/Scheduler/Src/reusable_scheduler.c','Core/Src/scheduler_platform.c','Libraries/Button/Src/reusable_button.c','Core/Src/digital_input_stm32.c']
  if m4:includes+=['Libraries/FSM/Inc'];sources+=['Libraries/FSM/Src/reusable_fsm.c']
  if (source_root/'Libraries/DHT20/Src/reusable_dht20.c').exists():
@@ -100,4 +101,4 @@ if outputs[0]!=outputs[1]:
  for i,(left,right) in enumerate(zip(outputs[0],outputs[1])):
   if left!=right:raise AssertionError(f'M3/M4 trace mismatch at {i}:\nM3 {left!r}\nM4 {right!r}')
  raise AssertionError('M3/M4 trace lengths differ')
-print(f'M3/M4 observable trace PASS: {len(outputs[0])} snapshots, SHA256 {hashlib.sha256(b"\n".join(outputs[0])).hexdigest()}')
+print(f'M3/M5 historical observable trace PASS: {len(outputs[0])} snapshots, SHA256 {hashlib.sha256(b"\n".join(outputs[0])).hexdigest()}')

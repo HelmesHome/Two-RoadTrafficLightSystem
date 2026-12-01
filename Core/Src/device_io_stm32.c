@@ -1,7 +1,5 @@
 #include "device_io_stm32.h"
 #include <stddef.h>
-extern I2C_HandleTypeDef hi2c1;
-static STM32I2CBus application_i2c = {&hi2c1};
 static IOResult status(HAL_StatusTypeDef result) {
     switch(result) {
         case HAL_OK: return IO_OK;
@@ -27,7 +25,6 @@ I2CBus STM32_I2CBus(STM32I2CBus *self) {
     if(!self || !self->handle) return (I2CBus){0};
     return (I2CBus){self,stm32_i2c_write,stm32_i2c_read};
 }
-I2CBus STM32_AppI2CBus(void) { return STM32_I2CBus(&application_i2c); }
 static uint32_t stm32_now(void *context) { (void)context;return HAL_GetTick(); }
 static void stm32_delay(void *context,uint32_t ms) { (void)context;HAL_Delay(ms); }
 Clock STM32_Clock(void) { return (Clock){NULL,stm32_now}; }

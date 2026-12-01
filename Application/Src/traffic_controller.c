@@ -26,6 +26,7 @@ void tc_clear_buttons(TrafficController *self) {
 }
 void tc_row(TrafficController *self,uint8_t row,const char *text) { (void)LCD1602_SetRow(&self->display,row,text); }
 void tc_set_pair(TrafficController *self,Traffic_Pair_State state) {
+    if(self->faulted)state=TL_PAIR_ALL_RED;
     switch(state) {
         case TL_PAIR_RED_GREEN: (void)TrafficPair_SetPair(&self->traffic,3,2);break;
         case TL_PAIR_RED_AMBER: (void)TrafficPair_SetPair(&self->traffic,3,1);break;
@@ -37,16 +38,24 @@ void tc_set_pair(TrafficController *self,Traffic_Pair_State state) {
         case TL_PAIR_OFF: (void)TrafficPair_SetPair(&self->traffic,0,0);break;
         default: (void)TrafficPair_SetPair(&self->traffic,3,3);break;
     }
+    /* A borrowed output callback may attempt prohibited reentry and latch a
+     * fault before the native SetPair commits its cached command. Reassert the
+     * fail-safe after that callback returns; never leave a stale green cache. */
+    if(self->faulted && (self->traffic.road1!=3 || self->traffic.road2!=3))
+        (void)TrafficPair_SetPair(&self->traffic,3,3);
 }
 void tc_fail(TrafficController *self) {
-    self->faulted=true;tc_set_pair(self,TL_PAIR_ALL_RED);
+    self->faulted=true;
+    if(self->fetch_task)(void)Scheduler_DeleteTask(self->scheduler,self->fetch_task);
+    self->fetch_task=0;DHT20_Cancel(&self->sensor);
+    tc_set_pair(self,TL_PAIR_ALL_RED);
 }
 TrafficControllerResult TrafficController_Init(TrafficController *self,const TrafficControllerConfig *config) {
     if(!self || !valid_config(config))return TC_INVALID;
     if(self->initialized || self->updating || self->mode_fsm.current)return TC_ALREADY_INITIALIZED;
     /* Validation above covers every native Configure/Init precondition. No
      * large temporary controller copy, and no I/O before validation succeeds. */
-    *self=(TrafficController)TRAFFIC_CONTROLLER_INITIALIZER;
+    memset(self,0,sizeof *self);
     self->clock=config->clock;self->scheduler=config->scheduler;self->timing=config->timing;
     self->manual.state=MAN_RED_GREEN;self->night.blink_on=1;
     self->tuning.draft_red=config->timing.red;self->tuning.draft_green=config->timing.green;
@@ -71,7 +80,7 @@ TrafficControllerResult TrafficController_Init(TrafficController *self,const Tra
     else if((self->sensor.startup_status&0x18)!=0x18)uart_log("[DHT20] Calibration reset done (status=0x%02X)\r\n",self->sensor.startup_status);
     else uart_log("[DHT20] Ready (status=0x%02X)\r\n",self->sensor.startup_status);
     tc_modes_init(self);tc_present_update_environment(self);
-    if(self->faulted)return TC_FAULT;
+    if(self->faulted) { tc_fail(self);return TC_FAULT; }
     self->initialized=true;return TC_OK;
 }
 const TrafficTiming *TrafficController_GetTiming(const TrafficController *self) { return self && self->initialized?&self->timing:NULL; }
@@ -81,9 +90,10 @@ TrafficControllerResult TrafficController_Update(TrafficController *self) {
     if(self->updating || self->mode_fsm.updating || self->mode_fsm.transitioning) { tc_fail(self);return TC_FAULT; }
     self->updating=true;
     uint32_t now=tc_now(self);
+    if(self->faulted) { self->updating=false;tc_fail(self);return TC_FAULT; }
     for(unsigned i=0;i<TC_TIMER_COUNT;i++)SoftwareTimer_Update(&self->timers[i],now);
-    for(unsigned i=0;i<4;i++)Button_Update(&self->buttons[i]);
-    tc_modes_run(self);
+    for(unsigned i=0;i<4 && !self->faulted;i++)Button_Update(&self->buttons[i]);
+    if(!self->faulted)tc_modes_run(self);
     if(!self->faulted) {
         uint8_t mode=TrafficController_GetMode(self);
         if(!((mode>=3 && mode<=5) && tc_tuning_is_error_wait(self)))tc_present_update_environment(self);
