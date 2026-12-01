@@ -46,6 +46,7 @@
 									<listOptionValue builtIn="false" value="../Libraries/Scheduler/Inc"/>
 									<listOptionValue builtIn="false" value="../Libraries/Button/Inc"/>
 									<listOptionValue builtIn="false" value="../Libraries/FSM/Inc"/>
+									<listOptionValue builtIn="false" value="../Libraries/DeviceIO/Inc"/>
 									<listOptionValue builtIn="false" value="../Libraries/DigitalInput/Inc"/>
 									<listOptionValue builtIn="false" value="../Drivers/STM32F1xx_HAL_Driver/Inc"/>
 									<listOptionValue builtIn="false" value="../Drivers/STM32F1xx_HAL_Driver/Inc/Legacy"/>
@@ -128,6 +129,7 @@
 									<listOptionValue builtIn="false" value="../Libraries/Scheduler/Inc"/>
 									<listOptionValue builtIn="false" value="../Libraries/Button/Inc"/>
 									<listOptionValue builtIn="false" value="../Libraries/FSM/Inc"/>
+									<listOptionValue builtIn="false" value="../Libraries/DeviceIO/Inc"/>
 									<listOptionValue builtIn="false" value="../Libraries/DigitalInput/Inc"/>
 									<listOptionValue builtIn="false" value="../Drivers/STM32F1xx_HAL_Driver/Inc"/>
 									<listOptionValue builtIn="false" value="../Drivers/STM32F1xx_HAL_Driver/Inc/Legacy"/>

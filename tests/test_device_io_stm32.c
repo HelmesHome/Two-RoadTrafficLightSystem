@@ -1,0 +1,32 @@
+#include "device_io_stm32.h"
+#include <assert.h>
+#include <stdio.h>
+I2C_HandleTypeDef hi2c1;
+int mock_bus_busy;
+static HAL_StatusTypeDef result=HAL_OK;
+static unsigned transactions;
+static uint16_t last_address,last_length;
+static uint32_t last_timeout,now;
+uint32_t HAL_GetTick(void) { return now; }
+void HAL_Delay(uint32_t ms) { now+=ms; }
+HAL_StatusTypeDef HAL_I2C_Master_Transmit(I2C_HandleTypeDef *h,uint16_t address,uint8_t *data,uint16_t length,uint32_t timeout) {
+ assert(h==&hi2c1 && data);transactions++;last_address=address;last_length=length;last_timeout=timeout;return result;
+}
+HAL_StatusTypeDef HAL_I2C_Master_Receive(I2C_HandleTypeDef *h,uint16_t address,uint8_t *data,uint16_t length,uint32_t timeout) {
+ return HAL_I2C_Master_Transmit(h,address,data,length,timeout);
+}
+int main(void) {
+ STM32I2CBus bad={0};assert(!STM32_I2CBus(NULL).write && !STM32_I2CBus(&bad).write);
+ I2CBus bus=STM32_AppI2CBus();uint8_t bytes[7]={0};
+ assert(bus.write(bus.context,0x38,bytes,3,3)==IO_OK);
+ assert(last_address==0x70 && last_length==3 && last_timeout==3);
+ assert(bus.read(bus.context,0x21,bytes,7,2)==IO_OK && last_address==0x42 && last_timeout==2);
+ unsigned before=transactions;mock_bus_busy=1;assert(bus.write(bus.context,0x38,bytes,3,3)==IO_BUSY && transactions==before);mock_bus_busy=0;
+ result=HAL_BUSY;assert(bus.read(bus.context,0x38,bytes,7,3)==IO_BUSY);
+ result=HAL_TIMEOUT;assert(bus.read(bus.context,0x38,bytes,7,3)==IO_TIMEOUT);
+ result=HAL_ERROR;assert(bus.read(bus.context,0x38,bytes,7,3)==IO_ERROR);
+ before=transactions;assert(bus.write(bus.context,0x80,bytes,1,1)==IO_INVALID);
+ assert(bus.read(bus.context,0x38,NULL,1,1)==IO_INVALID && transactions==before);
+ Clock clock=STM32_Clock();DelayProvider delay=STM32_InitDelay();delay.wait_ms(delay.context,20);assert(clock.now_ms(clock.context)==20);
+ puts("DeviceIO STM32 address/status/BUSY/clock/init-delay tests PASS");return 0;
+}
