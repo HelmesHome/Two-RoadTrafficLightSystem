@@ -3,7 +3,7 @@ from pathlib import Path
 import argparse, subprocess
 import xml.etree.ElementTree as ET
 root=Path(__file__).resolve().parents[1]
-p=argparse.ArgumentParser();p.add_argument('--cc',default='gcc');args=p.parse_args()
+p=argparse.ArgumentParser();p.add_argument('--cc',default='gcc');p.add_argument('--sanitize',action='store_true',help='Use ASan/UBSan for standalone scheduler tests (requires runtimes)');args=p.parse_args()
 out=root/'build/host';out.mkdir(parents=True,exist_ok=True)
 library_inc='-ILibraries/SoftwareTimer/Inc'
 library_src='Libraries/SoftwareTimer/Src/sw_timer.c'
@@ -14,8 +14,17 @@ for source, name in [('tests/test_sw_timer.c','test_sw_timer'),
  subprocess.run([str(out/(name+'.exe'))],cwd=root,check=True)
 subprocess.run([args.cc,'-std=c11','-Wall','-Wextra','-Werror','-Itests/mocks','-ICore/Inc',library_inc,'tests/test_timer_adapter.c','Core/Src/software_timer.c',library_src,'-o',str(out/'test_timer_adapter.exe')],cwd=root,check=True)
 subprocess.run([str(out/'test_timer_adapter.exe')],cwd=root,check=True)
-subprocess.run([args.cc,'-std=c11','-Wall','-Wextra','-Werror','-Wno-misleading-indentation','-g','-Itests/mocks','-ICore/Inc',library_inc,'tests/test_system.c',library_src,'-o',str(out/'test_system.exe')],cwd=root,check=True)
+subprocess.run([args.cc,'-std=c11','-Wall','-Wextra','-Werror','-Wno-misleading-indentation','-g','-Itests/mocks','-ICore/Inc',library_inc,'tests/test_system.c',library_src,'-ILibraries/Scheduler/Inc','Libraries/Scheduler/Src/reusable_scheduler.c','Core/Src/scheduler_platform.c','-o',str(out/'test_system.exe')],cwd=root,check=True)
 subprocess.run([str(out/'test_system.exe')],cwd=root,check=True)
+# Scheduler executables intentionally have no platform or mock include paths.
+scheduler_checks=['-fsanitize=address,undefined','-fno-omit-frame-pointer','-g'] if args.sanitize else []
+for source, name in [('tests/test_reusable_scheduler.c','test_reusable_scheduler'),
+                     ('Libraries/Scheduler/examples/standalone.c','scheduler_example')]:
+ subprocess.run([args.cc,'-std=c99','-pedantic','-Wall','-Wextra','-Werror',*scheduler_checks,'-ILibraries/Scheduler/Inc',source,'Libraries/Scheduler/Src/reusable_scheduler.c','-o',str(out/(name+'.exe'))],cwd=root,check=True)
+ subprocess.run([str(out/(name+'.exe'))],cwd=root,check=True)
+subprocess.run([args.cc,'-std=c11','-Wall','-Wextra','-Werror','-Wno-misleading-indentation','-Itests/mocks','-ICore/Inc','-ILibraries/Scheduler/Inc','tests/test_scheduler_adapter.c','Core/Src/scheduler.c','Core/Src/scheduler_platform.c','Libraries/Scheduler/Src/reusable_scheduler.c','-o',str(out/'test_scheduler_adapter.exe')],cwd=root,check=True)
+subprocess.run([str(out/'test_scheduler_adapter.exe')],cwd=root,check=True)
+print('SCH-R26 legacy application compatibility: PASS (existing system assertions retained)')
 s=(root/'Core/Src/main.c').read_text()
 assert s.index('traffic_set_pair(TL_PAIR_ALL_RED);',s.index('static void MX_GPIO_Init(void)\n{')) < s.index('HAL_GPIO_Init(GPIOB')
 assert 'if (!((system_mode >= 3 && system_mode <= 5) && fsm_tuning_is_error_wait()))' in s
@@ -30,5 +39,7 @@ for config in ET.parse(root/'.cproject').getroot().findall('.//cconfiguration'):
  includes={value.get('value') for value in config.findall('.//listOptionValue')}
  assert 'Libraries/SoftwareTimer/Src' in entries
  assert '../Libraries/SoftwareTimer/Inc' in includes
+ assert 'Libraries/Scheduler/Src' in entries
+ assert '../Libraries/Scheduler/Inc' in includes
  assert not any(entry and 'examples' in entry for entry in entries)
-print('CubeIDE Debug/Release SoftwareTimer include/source entries: PASS')
+print('CubeIDE Debug/Release SoftwareTimer + Scheduler include/source entries: PASS')

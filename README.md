@@ -111,3 +111,9 @@ The instance-based C99 timer is in [`Libraries/SoftwareTimer`](Libraries/Softwar
 `python tests/run_tests.py` runs portable timer tests, a standalone example, adapter compatibility tests and the existing system regression. Both CubeIDE configurations include the new library; refresh/clean-build after checkout. The independent ARM build script also compiles it.
 
 See the [architecture/dependency audit and migration plan](docs/m1-architecture-audit.md) and [baseline, test/build results and memory comparison](docs/m1-verification.md). M1 changes only Software Timer; Scheduler, FSMs, Button, DHT20 and LCD remain at the stable PR #1 implementation. Physical hardware verification is still pending.
+
+## M2 reusable Scheduler
+
+[`Libraries/Scheduler`](Libraries/Scheduler/README.md) now provides caller-owned instances/task storage, configurable capacity, context callbacks and injected critical sections. The existing SCH API delegates through a type-safe bridge and STM32 PRIMASK adapter; TIM2, application task registrations and the six modes remain unchanged. Only the ISR tick update is O(1).
+
+`python tests/run_tests.py` includes portable Scheduler tests, the two-instance example and legacy compatibility tests alongside M1/system regression. See [M2 verification, resource comparison and remaining limits](docs/m2-verification.md). M1 audit/results remain historical baseline documents. Hardware validation is still pending.

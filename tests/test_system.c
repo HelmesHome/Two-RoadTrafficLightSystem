@@ -55,8 +55,8 @@ static void reset_sch(void) { irq_mask=0; SCH_Init(); memset(calls,0,sizeof call
 static void scheduler_tests(void) {
     reset_sch();
     uint32_t tail=SCH_Add_Task(c,9,0), head=SCH_Add_Task(a,3,0), mid=SCH_Add_Task(b,6,0);
-    assert(SCH_count==3 && SCH_tasks_G[0].TaskID==head && SCH_tasks_G[1].TaskID==mid && SCH_tasks_G[2].TaskID==tail);
-    assert(SCH_tasks_G[0].Delay==3 && SCH_tasks_G[1].Delay==3 && SCH_tasks_G[2].Delay==3);
+    assert(legacy_scheduler.count==3 && legacy_tasks[0].id==head && legacy_tasks[1].id==mid && legacy_tasks[2].id==tail);
+    assert(legacy_tasks[0].delay==3 && legacy_tasks[1].delay==3 && legacy_tasks[2].delay==3);
     ticks(9); SCH_Dispatch_Tasks(); assert(calls[0]==1 && calls[1]==1 && calls[2]==1);
     SCH_Dispatch_Tasks(); assert(calls[0]==1); /* one-shot */
     reset_sch(); SCH_Add_Task(a,2,0); SCH_Add_Task(b,2,0); SCH_Add_Task(c,2,0);
@@ -68,7 +68,7 @@ static void scheduler_tests(void) {
         ticks(1); SCH_Dispatch_Tasks(); assert(calls[2]==(pos!=2));
     }
     reset_sch(); uint32_t id=SCH_Add_Task(a,0,3); SCH_Dispatch_Tasks(); assert(calls[0]==1);
-    ticks(8); SCH_Dispatch_Tasks(); assert(calls[0]==2 && SCH_tasks_G[0].TaskID==id && SCH_tasks_G[0].Delay==1);
+    ticks(8); SCH_Dispatch_Tasks(); assert(calls[0]==2 && legacy_tasks[0].id==id && legacy_tasks[0].delay==1);
     ticks(1); SCH_Dispatch_Tasks(); assert(calls[0]==3); assert(SCH_Delete_Task(id));
     assert(!SCH_Delete_Task(id) && !SCH_Delete_Task(0) && !SCH_Add_Task(NULL,0,0));
     assert(!SCH_Add_Task(a,UINT32_MAX,0));
@@ -78,15 +78,15 @@ static void scheduler_tests(void) {
     irq_mask=1; assert(SCH_Add_Task(a,1,0)); assert(irq_mask==1); irq_mask=0;
     for(unsigned i=0;i<10000;i++) {
         reset_sch(); uint32_t x=SCH_Add_Task(a,i%11,0); ticks(i%7); SCH_Add_Task(b,3,0);
-        SCH_Delete_Task(x); ticks(3); SCH_Dispatch_Tasks(); assert(calls[1]==1 && SCH_count==0);
+        SCH_Delete_Task(x); ticks(3); SCH_Dispatch_Tasks(); assert(calls[1]==1 && legacy_scheduler.count==0);
     }
-    reset_sch(); sch_ticks=accounted_ticks=UINT32_MAX-2; SCH_Add_Task(a,5,2);
+    reset_sch(); legacy_scheduler.ticks=legacy_scheduler.accounted_ticks=UINT32_MAX-2; SCH_Add_Task(a,5,2);
     ticks(5); SCH_Dispatch_Tasks(); assert(calls[0]==1); ticks(2); SCH_Dispatch_Tasks(); assert(calls[0]==2);
-    reset_sch(); assert(SCH_Add_Task(a,100,0)==1);next_task_id=UINT32_MAX;
+    reset_sch(); assert(SCH_Add_Task(a,100,0)==1);legacy_scheduler.next_id=UINT32_MAX;
     assert(SCH_Add_Task(b,100,0)==UINT32_MAX);assert(SCH_Add_Task(c,100,0)==2);
     reset_sch(); SCH_Add_Task(timed_callback,0,5);SCH_Dispatch_Tasks();assert(calls[0]==1);
     ticks(2);SCH_Dispatch_Tasks();assert(calls[0]==1);ticks(1);SCH_Dispatch_Tasks();assert(calls[0]==2);
-    reset_sch();id=SCH_Add_Task(fill_callback,0,10);SCH_Dispatch_Tasks();assert(SCH_count==10 && SCH_tasks_G[0].TaskID==id);
+    reset_sch();id=SCH_Add_Task(fill_callback,0,10);SCH_Dispatch_Tasks();assert(legacy_scheduler.count==10 && legacy_tasks[0].id==id);
     puts("SCH-01..12 PASS (including 10000 operation rounds and tick wrap)");
 }
 static void traffic_tests(void) {
@@ -179,7 +179,7 @@ static void fsm_tests(void) {
 static void peripheral_tests(void) {
     reset_sch();bus_fail=0;measurement_pending=0;memset(&DHT20_Data,0,sizeof DHT20_Data);
     uint8_t frame[7]={0x18,0x80,0,0x06,0,0,0};memcpy(sensor_frame,frame,7);sensor_frame[6]=dht20_calc_crc8(sensor_frame,6);
-    Task_DHT20_Trigger();assert(measurement_pending && SCH_count==1);Task_DHT20_Trigger();assert(SCH_count==1);
+    Task_DHT20_Trigger();assert(measurement_pending && legacy_scheduler.count==1);Task_DHT20_Trigger();assert(legacy_scheduler.count==1);
     ticks(9);SCH_Dispatch_Tasks();assert(!DHT20_Data.valid);ticks(1);SCH_Dispatch_Tasks();assert(DHT20_Data.valid && DHT20_Data.Humidity==50.0f && DHT20_Data.Temperature==25.0f);
     float temp=DHT20_Data.Temperature;sensor_frame[6]^=1;
     Task_DHT20_Trigger();ticks(10);SCH_Dispatch_Tasks();assert(DHT20_Data.valid && DHT20_Data.Temperature==temp);
