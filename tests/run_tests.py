@@ -94,3 +94,5 @@ for config in ET.parse(root/'.cproject').getroot().findall('.//cconfiguration'):
  assert '../Libraries/DigitalInput/Inc' in includes
  assert not any(entry and 'examples' in entry for entry in entries)
 print('CubeIDE Debug/Release M1-M6 include/source entries: PASS')
+
+subprocess.run([sys.executable,str(root/'examples/environment_monitor/run.py'),'--cc',args.cc],cwd=root,check=True)
