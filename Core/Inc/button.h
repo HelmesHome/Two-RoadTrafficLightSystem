@@ -8,7 +8,7 @@
 #ifndef INC_BUTTON_H_
 #define INC_BUTTON_H_
 
-#include <stdint.h>
+#include "main.h"
 
 void button_init(void);
 void button_clear_all(void);
