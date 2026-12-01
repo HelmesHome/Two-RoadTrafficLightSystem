@@ -77,7 +77,13 @@ static void tuning_reset_drafts_from_active(void) {
     draft_green = green_duration;
 }
 
+static uint8_t tuning_valid(int r, int g, int a) {
+    return r >= 1 && r <= 99 && g >= 1 && g <= 99 &&
+           a >= 1 && a <= 99 && r == g + a;
+}
+
 static void tuning_commit_drafts(int new_r, int new_g, int new_a) {
+    if (!tuning_valid(new_r, new_g, new_a)) return;
     red_duration = new_r;
     green_duration = new_g;
     amber_duration = new_a;
@@ -106,7 +112,7 @@ static void tuning_enter_error_wait(uint8_t can_fix, int new_r, int new_g, int n
     tune_substate = TUNE_STATE_ERROR_WAIT;
     traffic_set_pair(TL_PAIR_ALL_RED);
     timer_set_ms(TIMER_ERROR_WAIT, TUNE_ERROR_WAIT_MS);
-    LCD_Show_Tuning_Error(err_reason_buf, 10);
+    LCD_Show_Tuning_Recovery(err_reason_buf, 10, err_can_auto_fix);
     uart_log("[TUNE] %s -> wait 10s\r\n", err_reason_buf);
 }
 
@@ -169,6 +175,7 @@ void fsm_tuning_enter_session(void) {
 }
 
 void fsm_tuning_init(void) {
+    button_clear_all();
     tune_substate = TUNE_STATE_EDIT;
     timer_stop(TIMER_ERROR_WAIT);
     timer_stop(TIMER_SAVED_MSG);
@@ -203,12 +210,12 @@ void fsm_tuning_run(void) {
                      draft_red, draft_amber, draft_green);
             system_mode = 3;
             fsm_tuning_init();
-            LCD_Update_Environment();
+            LCD_Show_Tuning_Manual();
             return;
         }
 
         if (timer_is_expired(TIMER_ERROR_WAIT)) {
-            if (err_can_auto_fix) {
+            if (err_can_auto_fix && tuning_valid(pending_red, pending_green, pending_amber)) {
                 tuning_commit_drafts(pending_red, pending_green, pending_amber);
                 uart_log("[TUNE] Auto-fix -> R=%02d G=%02d A=%02d\r\n",
                          red_duration, green_duration, amber_duration);
@@ -235,7 +242,7 @@ void fsm_tuning_run(void) {
         uint8_t rem_sec = (uint8_t)((rem_ms + 999U) / 1000U);
         if (rem_sec < 1) rem_sec = 1;
         if (rem_sec > 10) rem_sec = 10;
-        LCD_Show_Tuning_Error(err_reason_buf, rem_sec);
+        LCD_Show_Tuning_Recovery(err_reason_buf, rem_sec, err_can_auto_fix);
         return;
     }
 
@@ -247,8 +254,8 @@ void fsm_tuning_run(void) {
     }
 
     uint8_t mode_btn = is_button_pressed(0);
-    uint8_t inc = (uint8_t)(is_button_pressed(1) || is_button_pressed_hold(1));
-    uint8_t dec = (uint8_t)(is_button_pressed(2) || is_button_pressed_hold(2));
+    uint8_t inc = (uint8_t)(is_button_pressed(1) | is_button_pressed_hold(1));
+    uint8_t dec = (uint8_t)(is_button_pressed(2) | is_button_pressed_hold(2));
     uint8_t save = is_button_pressed(3);
     (void)is_button_pressed_hold(0);
     (void)is_button_pressed_hold(3); /* Save and Mode are single-press only */

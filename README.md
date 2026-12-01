@@ -1,54 +1,105 @@
-# Two-RoadTrafficLightSystem
-This is a small project using code for XNUCLEO-F103RBBoard
+# CO3009 — Two-Road Traffic Light System
 
-# CO3009 - Course Project: Two-Road Traffic Light System
+STM32F103RB course project for XNUCLEO-F103RB, with six operating modes, a cooperative delta-list scheduler, DHT20 and a 16x2 I2C LCD. Existing teammate module boundaries and button assignments are preserved.
 
-## 1. Project Description
-This repository contains the source code for the Microprocessors - Microcontrollers (CO3009) course project. The system implements a complete Two-Road Traffic Light System running on an STM32F103RB microcontroller, governed by a custom $O(1)$ real-time task scheduler.
+## Hardware and wiring
 
-### Key Features
-*   **Automatic Mode:** Cycles traffic lights (Red, Green, Amber) automatically based on configured durations.
-*   **Manual Mode:** Allows manual toggling of traffic light phases via push buttons.
-*   **Tuning Mode:** Allows users to adjust the duration of Red, Amber, and Green lights with auto-balancing logic (Red = Green + Amber).
-*   **Environment Display:** Reads real-time temperature and humidity from a DHT20 sensor and displays it on a 16x2 I2C LCD along with traffic light statuses.
-*   **Delta List $O(1)$ Scheduler:** A robust real-time scheduler managing periodic and one-shot tasks without relying on blocking `HAL_Delay` functions.
+| Function | MCU pins / configuration |
+|---|---|
+| Road 1 signals A / B | PB3 / PB5 |
+| Road 2 signals A / B | PB4 / PB10 |
+| BTN1 / BTN2 / BTN3 / BTN4 | PA8 / PA9 / PC7 / PB6; active low, pull-up |
+| I2C1 SCL / SDA | PB8 / PB9; remapped, 100 kHz |
+| DHT20 / LCD backpack | 7-bit addresses 0x38 / 0x21 |
+| USART2 TX / RX | PA2 / PA3; 115200, 8N1 |
+| Heartbeat LED | PA5 |
+| Debug | SWD PA13 / PA14; JTAG disabled to free PB3/PB4 |
 
-## 2. Hardware Setup
-*   **Microcontroller Board:** XNUCLEO-F103RB (STM32F103RB)
-*   **Traffic Lights:** 2x Traffic Light Modules connected to D3-D4 and D5-D6
-*   **Inputs:** 4x Push Buttons connected to D7-D10
-*   **Peripherals (I2C):** 16x2 LCD (via PCF8574) and DHT20 Sensor connected to the I2C Grove slot.
+Each traffic module decodes **AB** as 00=Off, 01=Amber, 10=Green, 11=Red. All four signals are GPIOB outputs. The driver writes both roads through one BSRR write, preserving unrelated pins; invalid pair states and conflicting individual green requests fall back to all-red. GPIO output latches are preloaded all-red before output configuration and before peripheral initialization. Physical reset-time behavior still needs measurement.
 
-## 3. Build and Flashing Instructions
+## Build and flash
 
-### Prerequisites
-*   [STM32CubeIDE](https://www.st.com/en/development-tools/stm32cubeide.html) installed on your computer.
-*   The XNUCLEO-F103RB board connected via a Mini-USB cable.
+```sh
+git clone https://github.com/HelmesHome/Two-RoadTrafficLightSystem.git
+cd Two-RoadTrafficLightSystem
+```
 
-### Build Instructions
-1. Clone this repository to your local machine:
-   ```bash
-   git clone https://github.com/<your-account>/<your-repo>.git
-   ```
-2. Open **STM32CubeIDE**. Go to `File` -> `Import...` -> `General` -> `Existing Projects into Workspace`.
-3. Browse to the cloned repository folder and select it. Click **Finish**.
-4. In the Project Explorer, right-click on the project name and select **Build Project** (or click the 🔨 Hammer icon on the toolbar).
-5. Ensure the console outputs `0 errors, 0 warnings` (or expected warnings).
+Import with STM32CubeIDE: **File → Import → General → Existing Projects into Workspace**, select the repository, then **Build Project**. Use the existing STM32F103RB configuration. The 64 MHz timer clock, TIM2 prescaler 7999 and period 79 give a 10 ms interrupt. Do not change the pin mapping or clock to match a different board.
 
-### Flashing (Downloading) Instructions
-1. Ensure your XNUCLEO-F103RB is plugged into your PC.
-2. In STM32CubeIDE, right-click the project folder -> `Run As` -> `1 STM32 Cortex-M C/C++ Application` (or click the ▶️ green Play button).
-3. If prompted with the Edit Configuration window:
-   * Go to the **Debugger** tab.
-   * Ensure the Debug probe is set to **ST-LINK (ST-LINK GDB server)**.
-   * Interface must be set to **SWD** (Serial Wire Debug).
-4. Click **OK**. The IDE will flash the `.elf` file onto the microcontroller.
-5. Once the console says `Download verified successfully`, press the black **RESET** button on the NUCLEO board to start the system.
+Connect ST-LINK, choose **Run As → STM32 Cortex-M C/C++ Application**, select ST-LINK/SWD, and verify the download. Reset the board and run the demo checklist below. The supplied launch configuration may need local probe/path selection.
 
-## 4. Operation Guide
-*   **Button 1 (Mode):** Cycles between Auto -> Manual -> Tune Red -> Tune Amber -> Tune Green -> Auto.
-*   **Button 2 (Modify):** 
-    * In Manual Mode: Transitions to the next light phase.
-    * In Tuning Mode: Increases the selected time duration (+1). Hold to auto-increase.
-*   **Button 3 (Decrease):** Decreases the selected time duration in Tuning Mode (-1). Hold to auto-decrease.
-*   **Button 4 (Confirm/Save):** Saves the modified duration in Tuning Mode and auto-balances the constraint $Red = Green + Amber$.
+An isolated build is available without changing generated `Debug/` files:
+
+```sh
+python tools/build_firmware.py --cc "C:/path/to/bin/arm-none-eabi-gcc.exe"
+```
+
+With the compiler on PATH, omit `--cc`. This builds every application C file, including `fsm_night.c` and `software_timer.c`, plus the enabled HAL modules and startup assembly. Outputs: `build/firmware/traffic_light.elf`, `.bin`, `.map`, `build.log`. Check that the CubeIDE build also includes both modules when regenerating project files.
+
+## Modes and buttons
+
+| Mode | BTN1 | BTN2 | BTN3 | BTN4 |
+|---|---|---|---|---|
+| 1 Automatic | Manual, inherit current phase | unused | unused | unused |
+| 2 Manual | Tune Red, start session | next phase | unused | unused |
+| 3 Tune Red | Tune Amber, discard unconfirmed edit | increase | decrease | confirm Red draft |
+| 4 Tune Amber | Tune Green, discard unconfirmed edit | increase | decrease | confirm Amber draft |
+| 5 Tune Green | Night, discard unconfirmed edit | increase | decrease | confirm Green draft and validate all drafts |
+| 6 Night / Warning | Automatic, restart RED_GREEN | toggle blinking amber / all-red warning | unused | unused |
+
+Automatic and Manual share the sequence **RED_GREEN → RED_AMBER → GREEN_RED → AMBER_RED → RED_GREEN**. Default R=5, G=3, A=2 seconds gives a nominal 10-second cycle. Manual holds the inherited phase until BTN2 advances it.
+
+Tuning lights blink every 250 ms: both red, both amber, or road 1 green while road 2 stays red. Green OFF keeps road 2 red. Night starts with both amber ON, toggles every 500 ms, and Warning holds both red with the blink timer stopped. Switching back to blinking starts ON. Mode 6 is manually selected; no extra sensor or RTC is required.
+
+BTN2/BTN3 in tuning repeat after approximately 1 second, then every 500 ms of button sampling. Values saturate at 1 and 99. Simultaneous increase/decrease cancels; BTN1 wins over save in the same iteration. A mode transition clears pending events and requires held buttons to be released before they act again. Sampling delays can stretch debounce and repeat times.
+
+## Timing adjustment and recovery
+
+Three separate layers are retained: the live editing value, confirmed session drafts, and the active configuration. BTN4 on Red/Amber confirms only that draft. The one-second `SET` message acknowledges confirmation. Only Green confirmation can commit the complete configuration. BTN1 advances without saving the live edit.
+
+Active values must be 1–99, G and A positive, and **R = G + A** (thus valid R is at least 2). On invalid final confirmation, both roads stay red for Error Wait (10 seconds):
+
+- If R < G+A and the sum fits 99, propose R=G+A.
+- If R > G+A, propose G=R−A, provided the result is valid.
+- Otherwise keep the previous active values and roll drafts back on timeout.
+- An Amber confirmation with draft R < A retains the existing early error/rollback policy.
+- Every candidate is revalidated immediately before commit.
+
+The LCD shows `FIX:10s B1:EDIT` for a possible correction or `REV:10s B1:EDIT` for rollback. BTN1 during Error Wait returns to Tune Red with confirmed drafts preserved; `EDIT:DRAFTS KEPT` appears for one second. `SAVED R..G..A..` indicates a complete commit. The countdown occupies the environment row until Error Wait ends. Timeout correction returns to the original tuning step with a saved message; rollback returns to Tune Red. Neither path automatically exits tuning.
+
+## Scheduler and timing behavior
+
+A fixed 10-slot delta list supports periodic and one-shot tasks. **Only `SCH_Update()` is strictly O(1)**: the ISR increments a volatile tick counter. Main-context operations account elapsed ticks across the delta list, including ready heads. Insertion/deletion and elapsed accounting traverse at most 10 slots; task-ID collision handling is also bounded by the occupied IDs. No heap allocation or callback execution occurs in the timer ISR.
+
+PRIMASK critical sections restore the previous mask. Callbacks run after the section is released. Periodic tasks retain their IDs and are reinserted before callbacks, reserving their slots and anchoring the next release to the prior schedule. Missed releases are coalesced, not replayed for every missed tick. Each dispatch processes at most 10 callbacks before returning to the main loop. A callback can delete its own already-reinserted periodic registration. Registration failures are checked: essential application/timer startup failures enter all-red fatal handling; optional startup failures are logged; sensor fetch failures increment sensor errors and retry on a later trigger.
+
+Automatic mode derives countdowns from phase elapsed milliseconds. On entry to either Amber phase, the start timestamp is sampled after applying the Amber output, so previous-phase jitter is never deducted from its configured interval. Sub-tick lateness below 10 ms is carried only when entering Green. Lateness of 10 ms or more also rebases Green. Amber protection can extend the cycle by the entry jitter. These intervals use the HAL millisecond clock; physical timing still needs measurement. Each invocation advances at most one phase, so a long stall extends the cycle rather than rapidly skipping amber. There is no hard real-time guarantee.
+
+## Peripherals and latency limits
+
+DHT20 trigger remains every 4 seconds, with one fetch after 10 scheduler ticks (nominally 100 ms; at least about 90 ms allowing tick phase). This conservatively exceeds the >80 ms conversion wait in the [Aosong DHT20 datasheet](https://www.aosong.com/userfiles/files/media/Data%20Sheet%20DHT20%20%20A1.pdf). The same document recommends measurements every two seconds; the existing slower four-second interval is retained. Busy/uncalibrated status and CRC-8 are checked before replacing measurements. The previous reading survives one failure; two consecutive failures mark it stale. A successful later reading restores validity. A pending-fetch flag prevents overlapping requests.
+
+LCD updates are cached and queued. `LCD_Service()` writes at most one dirty character (cursor plus data: two I2C transactions) per application invocation, alternating rows, with 500 ms retry backoff. A full two-row repaint needs up to 32 invocations, nominally 320 ms. Display changes may appear incrementally. Legacy raw LCD APIs remain available; normal runtime uses the queued interface.
+
+The system still uses **blocking HAL I2C and UART**. Runtime I2C timeout arguments are 2 ms for LCD and 3 ms for DHT20; UART event logging retains a 10 ms timeout (95 bytes take about 8.25 ms at 115200). LCD and DHT20 check an already-BUSY bus before entering HAL. The bundled HAL has a fixed initial BUSY wait of 25 ms; a bus fault appearing after the precheck can still reach it. HAL timeouts are tick-based, with overhead, and are not exact execution bounds. Combined peripheral/logging work can exceed the nominal 10 ms application period. TIM2 continues accounting ticks while cooperative execution is delayed. Initialization-only `HAL_Delay()` calls remain in LCD/DHT20 setup before scheduling starts. A permanently stuck bus is not electrically recovered; a power-cycled LCD may require reset/reinitialization.
+
+## Source layout
+
+| Location | Responsibility |
+|---|---|
+| `Core/Src/main.c` | HAL setup, scheduled task registration, application task |
+| `scheduler.*`, `software_timer.*` | delta list / monotonic millisecond timers |
+| `global.*`, `fsm_*.c` | mode routing, automatic, manual, tuning, night |
+| `traffic_light.*`, `button.*` | atomic traffic outputs / debounce and events |
+| `dht20.*`, `lcd.*`, `uart_log.*` | peripheral drivers and logging |
+| `Drivers/`, `Core/Startup/`, linker script | vendor support, startup, memory layout |
+| `tests/`, `tools/` | lightweight host tests / isolated ARM build |
+| `docs/` | verification, FSM diagrams, final implementation review |
+
+## Verification and demo
+
+Run host tests with Python 3 and GCC on PATH:
+
+```sh
+python tests/run_tests.py
+```

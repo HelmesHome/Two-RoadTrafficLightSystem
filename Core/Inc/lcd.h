@@ -11,6 +11,9 @@
 #include "main.h"
 
 void lcd_init(void);
+void LCD_Service(void);
+void LCD_Show_Tuning_Manual(void);
+void LCD_Show_Tuning_Recovery(const char *reason, uint8_t remaining_sec, uint8_t can_fix);
 void lcd_put_cur(int row, int col);
 void lcd_send_string(char *str);
 void lcd_clear(void);

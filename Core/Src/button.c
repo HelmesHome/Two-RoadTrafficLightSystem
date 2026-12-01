@@ -21,6 +21,7 @@ static GPIO_PinState debounceButtonBuffer1[NO_OF_BUTTONS];
 static GPIO_PinState debounceButtonBuffer2[NO_OF_BUTTONS];
 static GPIO_PinState debounceButtonBuffer3[NO_OF_BUTTONS];
 
+static uint8_t blocked_until_release[NO_OF_BUTTONS];
 static uint8_t button_flag[NO_OF_BUTTONS];
 static uint8_t flagForButtonPress1s[NO_OF_BUTTONS];
 static uint16_t counterForButtonPress1s[NO_OF_BUTTONS];
@@ -37,6 +38,7 @@ static GPIO_PinState buttonPin(uint8_t index) {
 
 void button_init(void) {
     for (uint8_t i = 0; i < NO_OF_BUTTONS; i++) {
+        blocked_until_release[i] = 0;
         buttonBuffer[i] = BUTTON_IS_RELEASED;
         debounceButtonBuffer1[i] = BUTTON_IS_RELEASED;
         debounceButtonBuffer2[i] = BUTTON_IS_RELEASED;
@@ -51,6 +53,8 @@ void button_clear_all(void) {
     for (uint8_t i = 0; i < NO_OF_BUTTONS; i++) {
         button_flag[i] = 0;
         flagForButtonPress1s[i] = 0;
+        counterForButtonPress1s[i] = 0;
+        blocked_until_release[i] = 1;
     }
 }
 
@@ -62,6 +66,11 @@ void button_reading(void) {
 
         if ((debounceButtonBuffer1[i] == debounceButtonBuffer2[i]) &&
             (debounceButtonBuffer2[i] == debounceButtonBuffer3[i])) {
+            if (blocked_until_release[i]) {
+                buttonBuffer[i] = debounceButtonBuffer1[i];
+                if (buttonBuffer[i] == BUTTON_IS_RELEASED) blocked_until_release[i] = 0;
+                continue;
+            }
             if (buttonBuffer[i] != debounceButtonBuffer1[i]) {
                 buttonBuffer[i] = debounceButtonBuffer1[i];
                 if (buttonBuffer[i] == BUTTON_IS_PRESSED) {

@@ -32,6 +32,7 @@ void fsm_global_run(void) {
         }
 
         button_clear_all();
+        timer_stop(TIMER_AUTO);
         timer_stop(TIMER_TUNING_BLINK);
         timer_stop(TIMER_ERROR_WAIT);
         timer_stop(TIMER_SAVED_MSG);
