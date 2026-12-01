@@ -45,6 +45,7 @@
 									<listOptionValue builtIn="false" value="../Libraries/SoftwareTimer/Inc"/>
 									<listOptionValue builtIn="false" value="../Libraries/Scheduler/Inc"/>
 									<listOptionValue builtIn="false" value="../Libraries/Button/Inc"/>
+									<listOptionValue builtIn="false" value="../Libraries/FSM/Inc"/>
 									<listOptionValue builtIn="false" value="../Libraries/DigitalInput/Inc"/>
 									<listOptionValue builtIn="false" value="../Drivers/STM32F1xx_HAL_Driver/Inc"/>
 									<listOptionValue builtIn="false" value="../Drivers/STM32F1xx_HAL_Driver/Inc/Legacy"/>
@@ -81,6 +82,7 @@
 						<entry flags="VALUE_WORKSPACE_PATH|RESOLVED" kind="sourcePath" name="Libraries/SoftwareTimer/Src"/>
 						<entry flags="VALUE_WORKSPACE_PATH|RESOLVED" kind="sourcePath" name="Libraries/Scheduler/Src"/>
 						<entry flags="VALUE_WORKSPACE_PATH|RESOLVED" kind="sourcePath" name="Libraries/Button/Src"/>
+						<entry flags="VALUE_WORKSPACE_PATH|RESOLVED" kind="sourcePath" name="Libraries/FSM/Src"/>
 					</sourceEntries>
 				</configuration>
 			</storageModule>
@@ -125,6 +127,7 @@
 									<listOptionValue builtIn="false" value="../Libraries/SoftwareTimer/Inc"/>
 									<listOptionValue builtIn="false" value="../Libraries/Scheduler/Inc"/>
 									<listOptionValue builtIn="false" value="../Libraries/Button/Inc"/>
+									<listOptionValue builtIn="false" value="../Libraries/FSM/Inc"/>
 									<listOptionValue builtIn="false" value="../Libraries/DigitalInput/Inc"/>
 									<listOptionValue builtIn="false" value="../Drivers/STM32F1xx_HAL_Driver/Inc"/>
 									<listOptionValue builtIn="false" value="../Drivers/STM32F1xx_HAL_Driver/Inc/Legacy"/>
@@ -161,6 +164,7 @@
 						<entry flags="VALUE_WORKSPACE_PATH|RESOLVED" kind="sourcePath" name="Libraries/SoftwareTimer/Src"/>
 						<entry flags="VALUE_WORKSPACE_PATH|RESOLVED" kind="sourcePath" name="Libraries/Scheduler/Src"/>
 						<entry flags="VALUE_WORKSPACE_PATH|RESOLVED" kind="sourcePath" name="Libraries/Button/Src"/>
+						<entry flags="VALUE_WORKSPACE_PATH|RESOLVED" kind="sourcePath" name="Libraries/FSM/Src"/>
 					</sourceEntries>
 				</configuration>
 			</storageModule>

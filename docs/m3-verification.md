@@ -140,3 +140,7 @@ Single serialized foreground owner only. Input callback/context and Button lifet
 Hardware remains **pending**: no board flash, scope, contact-bounce measurements or physical button/mode demo was performed. Source and mock tests verify the unchanged mapping/pull-up/cadence and behavior; they do not establish physical input quality or hard real-time accuracy. Hardware-only validation from M1/M2 remains open.
 
 M3 software acceptance is complete and provides a stable base for **M4 — Generic FSM Engine**: input processing and events are reusable and isolated while priorities and all six modes stay in unchanged application FSMs. Define M4 transition/action/context semantics before migration; preserve these button event ownership rules and regression traces. No generic FSM implementation was introduced in M3.
+
+### Subsequent provenance note — M4 baseline (2026-12-01)
+
+The original M3 record above is retained as historical evidence. M3 was subsequently committed as `1119c13` and reapplied on the isolated framework branch as `4a93541`; these source trees match. M4 reran the full host suite/examples and ARM build at `4a93541`, reproducing the M3 memory table exactly before changes. See [M4 verification](m4-verification.md) for current branch and comparison metadata; main intentionally remains the PR #1 submission baseline.

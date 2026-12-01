@@ -123,7 +123,7 @@ int main(void)
   lcd_init();
   lcd_clear();
   DHT20_Init();
-  fsm_automatic_init(0);
+  fsm_global_init();
   LCD_Update_Environment();
   SCH_Init();
 

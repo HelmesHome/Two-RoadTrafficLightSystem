@@ -7,7 +7,6 @@
 
 #include "fsm_tuning.h"
 #include "button.h"
-#include "fsm_night.h"
 #include "global.h"
 #include "lcd.h"
 #include "software_timer.h"
@@ -93,13 +92,7 @@ static void tuning_commit_drafts(int new_r, int new_g, int new_a) {
 }
 
 static void tuning_exit_to_night(void) {
-    button_clear_all();
-    timer_stop(TIMER_TUNING_BLINK);
-    timer_stop(TIMER_ERROR_WAIT);
-    timer_stop(TIMER_SAVED_MSG);
-    system_mode = 6;
-    fsm_night_init();
-    LCD_Update_Environment();
+    (void)fsm_global_transition(6, MODE_ADVANCE);
 }
 
 static void tuning_enter_error_wait(uint8_t can_fix, int new_r, int new_g, int new_a) {
@@ -169,6 +162,23 @@ static void tuning_validate_final(void) {
     }
 }
 
+/* Entry variants are selected only by the operating-mode controller. */
+void fsm_tuning_enter_step(void) {
+    uart_log("[MODE] -> %s (R=%02d A=%02d G=%02d)\r\n",
+             (system_mode == 4) ? "TUNE YELLOW" : "TUNE GREEN",
+             draft_red, draft_amber, draft_green);
+    fsm_tuning_init();
+}
+
+void fsm_tuning_resume_saved(void) {
+    edit_val = *tuning_get_draft_ptr(system_mode);
+    led_toggle = 1;
+    timer_set_ms(TIMER_TUNING_BLINK, TUNE_BLINK_MS);
+    tuning_apply_lights(system_mode, led_toggle);
+    tuning_enter_saved_all();
+    LCD_Update_Environment();
+}
+
 void fsm_tuning_enter_session(void) {
     tuning_reset_drafts_from_active();
     fsm_tuning_init();
@@ -208,8 +218,7 @@ void fsm_tuning_run(void) {
         if (is_button_pressed(0) == 1) {
             uart_log("[TUNE] BTN1 -> TUNE RED (kept R=%02d A=%02d G=%02d)\r\n",
                      draft_red, draft_amber, draft_green);
-            system_mode = 3;
-            fsm_tuning_init();
+            if (!fsm_global_transition(3, MODE_TUNE_EDIT)) return;
             LCD_Show_Tuning_Manual();
             return;
         }
@@ -219,20 +228,13 @@ void fsm_tuning_run(void) {
                 tuning_commit_drafts(pending_red, pending_green, pending_amber);
                 uart_log("[TUNE] Auto-fix -> R=%02d G=%02d A=%02d\r\n",
                          red_duration, green_duration, amber_duration);
-                system_mode = err_return_mode;
-                edit_val = *tuning_get_draft_ptr(system_mode);
-                led_toggle = 1;
-                timer_set_ms(TIMER_TUNING_BLINK, TUNE_BLINK_MS);
-                tuning_apply_lights(system_mode, led_toggle);
-                tuning_enter_saved_all();
-                LCD_Update_Environment();
+                if (!fsm_global_transition(err_return_mode, MODE_TUNE_CORRECTED)) return;
             } else {
                 /* Impossible case: retain previous valid active config and reset drafts */
                 tuning_reset_drafts_from_active();
                 uart_log("[TUNE] Impossible -> revert R=%02d G=%02d A=%02d\r\n",
                          red_duration, green_duration, amber_duration);
-                system_mode = 3;
-                fsm_tuning_init();
+                if (!fsm_global_transition(3, MODE_TUNE_ROLLBACK)) return;
                 LCD_Update_Environment();
             }
             return;
@@ -263,11 +265,7 @@ void fsm_tuning_run(void) {
     if (tune_substate == TUNE_STATE_SAVED) {
         if (mode_btn) {
             if (system_mode < 5) {
-                system_mode++;
-                uart_log("[MODE] -> %s (R=%02d A=%02d G=%02d)\r\n",
-                         (system_mode == 4) ? "TUNE YELLOW" : "TUNE GREEN",
-                         draft_red, draft_amber, draft_green);
-                fsm_tuning_init();
+                (void)fsm_global_transition(system_mode + 1, MODE_ADVANCE);
             } else {
                 tuning_exit_to_night();
             }
@@ -288,11 +286,7 @@ void fsm_tuning_run(void) {
     /* BTN_1 (Mode): advance WITHOUT saving unconfirmed edit_val */
     if (mode_btn) {
         if (system_mode < 5) {
-            system_mode++;
-            uart_log("[MODE] -> %s (R=%02d A=%02d G=%02d)\r\n",
-                     (system_mode == 4) ? "TUNE YELLOW" : "TUNE GREEN",
-                     draft_red, draft_amber, draft_green);
-            fsm_tuning_init();
+            (void)fsm_global_transition(system_mode + 1, MODE_ADVANCE);
         } else {
             tuning_exit_to_night();
         }

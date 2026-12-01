@@ -123,3 +123,9 @@ See the [architecture/dependency audit and migration plan](docs/m1-architecture-
 [`Libraries/Button`](Libraries/Button/README.md) adds independent configurable button contexts over a small raw `DigitalInput` callback interface. The four-button adapter retains the board mapping, three-sample debounce, exact legacy hold/repeat polling behavior and block-until-release handling. FSM priorities and the M1/M2 implementations are unchanged.
 
 `python tests/run_tests.py` includes portable Button tests, standalone/direct Scheduler demos, a 100,000-sample legacy differential trace and simulated mode-transition inputs. See [M3 verification and ARM memory comparison](docs/m3-verification.md). Physical hardware verification remains pending.
+
+## M4 generic FSM and operating-mode coordination
+
+[`Libraries/FSM`](Libraries/FSM/README.md) provides caller-owned lifecycle dispatch with immutable descriptors, explicit reentry and per-instance recursion guards. The six top-level application modes now use it; internal phases/substates remain enum-based. `system_mode` is a read-only projection of the authoritative descriptor. The application preserves the distinct global-versus-tuning same-invocation execution paths and tuning draft/recovery ownership.
+
+See [M4 verification](docs/m4-verification.md) for baseline audit, transition tests, M3 differential traces, memory comparison and remaining limitations. Main remains the stable submission baseline; M4 is developed separately. No physical hardware verification is claimed.
