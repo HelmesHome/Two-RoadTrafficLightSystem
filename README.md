@@ -22,6 +22,7 @@ Each traffic module decodes **AB** as 00=Off, 01=Amber, 10=Green, 11=Red. All fo
 ```sh
 git clone https://github.com/HelmesHome/Two-RoadTrafficLightSystem.git
 cd Two-RoadTrafficLightSystem
+git switch refactor/framework-development
 ```
 
 Import with STM32CubeIDE: **File → Import → General → Existing Projects into Workspace**, select the repository, then **Build Project**. Use the existing STM32F103RB configuration. The 64 MHz timer clock, TIM2 prescaler 7999 and period 79 give a 10 ms interrupt. Do not change the pin mapping or clock to match a different board.
@@ -34,7 +35,7 @@ An isolated build is available without changing generated `Debug/` files:
 python tools/build_firmware.py --cc "C:/path/to/bin/arm-none-eabi-gcc.exe"
 ```
 
-With the compiler on PATH, omit `--cc`. This builds every application C file, including `fsm_night.c` and `software_timer.c`, plus the enabled HAL modules and startup assembly. Outputs: `build/firmware/traffic_light.elf`, `.bin`, `.map`, `build.log`. Check that the CubeIDE build also includes both modules when regenerating project files.
+With the compiler on PATH, omit `--cc`. This builds `Application/Src`, native library sources, Core platform/diagnostic files, enabled HAL modules and startup assembly exactly once; historical adapters and example mains are excluded. Outputs: `build/firmware/traffic_light.elf`, `.bin`, `.map`, `build.log`. Retain the managed include/source roots when regenerating CubeMX settings. For board testing, use the frozen artifacts and verify checksums from [the test plan](docs/hardware-test-plan.md).
 
 ## Modes and buttons
 
@@ -69,9 +70,9 @@ The LCD shows `FIX:10s B1:EDIT` for a possible correction or `REV:10s B1:EDIT` f
 
 ## Scheduler and timing behavior
 
-A fixed 10-slot delta list supports periodic and one-shot tasks. **Only `SCH_Update()` is strictly O(1)**: the ISR increments a volatile tick counter. Main-context operations account elapsed ticks across the delta list, including ready heads. Insertion/deletion and elapsed accounting traverse at most 10 slots; task-ID collision handling is also bounded by the occupied IDs. No heap allocation or callback execution occurs in the timer ISR.
+A fixed 10-slot delta list supports periodic and one-shot tasks. **Only `Scheduler_UpdateISR(&runtime_scheduler)` is strictly O(1)**: the ISR increments a volatile tick counter. Main-context operations account elapsed ticks across the delta list, including ready heads. Insertion/deletion and elapsed accounting traverse at most 10 slots; task-ID collision handling is also bounded by the occupied IDs. No heap allocation or callback execution occurs in the timer ISR.
 
-PRIMASK critical sections restore the previous mask. Callbacks run after the section is released. Periodic tasks retain their IDs and are reinserted before callbacks, reserving their slots and anchoring the next release to the prior schedule. Missed releases are coalesced, not replayed for every missed tick. Each dispatch processes at most 10 callbacks before returning to the main loop. A callback can delete its own already-reinserted periodic registration. Registration failures are checked: essential application/timer startup failures enter all-red fatal handling; optional startup failures are logged; sensor fetch failures increment sensor errors and retry on a later trigger.
+PRIMASK critical sections restore the previous mask. Callbacks run after the section is released. Periodic tasks retain their IDs and are reinserted before callbacks, reserving their slots and anchoring the next release to the prior schedule. Missed releases are coalesced, not replayed for every missed tick. Each dispatch processes at most 10 callbacks before returning to the main loop. A callback can delete its own already-reinserted periodic registration. Registration failures are checked: essential application/timer startup failures enter all-red fatal handling; optional heartbeat registration failure is logged; sensor fetch failures increment sensor errors and retry on a later trigger.
 
 Automatic mode derives countdowns from phase elapsed milliseconds. On entry to either Amber phase, the start timestamp is sampled after applying the Amber output, so previous-phase jitter is never deducted from its configured interval. Sub-tick lateness below 10 ms is carried only when entering Green. Lateness of 10 ms or more also rebases Green. Amber protection can extend the cycle by the entry jitter. These intervals use the HAL millisecond clock; physical timing still needs measurement. Each invocation advances at most one phase, so a long stall extends the cycle rather than rapidly skipping amber. There is no hard real-time guarantee.
 
@@ -79,7 +80,7 @@ Automatic mode derives countdowns from phase elapsed milliseconds. On entry to e
 
 DHT20 trigger remains every 4 seconds, with one fetch after 10 scheduler ticks (nominally 100 ms; at least about 90 ms allowing tick phase). This conservatively exceeds the >80 ms conversion wait in the [Aosong DHT20 datasheet](https://www.aosong.com/userfiles/files/media/Data%20Sheet%20DHT20%20%20A1.pdf). The same document recommends measurements every two seconds; the existing slower four-second interval is retained. Busy/uncalibrated status and CRC-8 are checked before replacing measurements. The previous reading survives one failure; two consecutive failures mark it stale. A successful later reading restores validity. A pending-fetch flag prevents overlapping requests.
 
-LCD updates are cached and queued. `LCD_Service()` writes at most one dirty character (cursor plus data: two I2C transactions) per application invocation, alternating rows, with 500 ms retry backoff. A full two-row repaint needs up to 32 invocations, nominally 320 ms. Display changes may appear incrementally. Legacy raw LCD APIs remain available; normal runtime uses the queued interface.
+LCD updates are cached and queued. `LCD1602_Service()` writes at most one dirty character (cursor plus data: two I2C transactions) per application invocation, alternating rows, with 500 ms retry backoff. A full two-row repaint needs up to 32 invocations, nominally 320 ms. Display changes may appear incrementally. Native immediate LCD APIs exist for explicit use; old singleton wrappers are test-only. Normal runtime uses queued row updates.
 
 The system still uses **blocking HAL I2C and UART**. Runtime I2C timeout arguments are 2 ms for LCD and 3 ms for DHT20; UART event logging retains a 10 ms timeout (95 bytes take about 8.25 ms at 115200). LCD and DHT20 check an already-BUSY bus before entering HAL. The bundled HAL has a fixed initial BUSY wait of 25 ms; a bus fault appearing after the precheck can still reach it. HAL timeouts are tick-based, with overhead, and are not exact execution bounds. Combined peripheral/logging work can exceed the nominal 10 ms application period. TIM2 continues accounting ticks while cooperative execution is delayed. Initialization-only `HAL_Delay()` calls remain in LCD/DHT20 setup before scheduling starts. A permanently stuck bus is not electrically recovered; a power-cycled LCD may require reset/reinitialization.
 
@@ -87,14 +88,15 @@ The system still uses **blocking HAL I2C and UART**. Runtime I2C timeout argumen
 
 | Location | Responsibility |
 |---|---|
-| `Core/Src/main.c` | HAL setup, scheduled task registration, application task |
-| `scheduler.*`, `software_timer.*` | delta list / monotonic millisecond timers |
-| `global.*`, `fsm_*.c` | mode routing, automatic, manual, tuning, night |
-| `traffic_light.*`, `button.*` | atomic traffic outputs / debounce and events |
-| `dht20.*`, `lcd.*`, `uart_log.*` | peripheral drivers and logging |
-| `Drivers/`, `Core/Startup/`, linker script | vendor support, startup, memory layout |
-| `tests/`, `tools/` | lightweight host tests / isolated ARM build |
-| `docs/` | verification, FSM diagrams, final implementation review |
+| `Core/Src/main.c` | hardware/board/runtime composition, foreground dispatch and TIM2 tick binding |
+| `Application/Inc`, `Application/Src` | TrafficController context, separate mode handlers and presenter |
+| `Libraries/SoftwareTimer`, `Scheduler`, `Button`, `DigitalInput`, `FSM` | native instance timing/runtime/input/lifecycle components |
+| `Libraries/DeviceIO`, `DHT20`, `LCD1602`, `TrafficPair` | portable hardware interfaces, protocols/cache and paired-output safety |
+| `Core/Src/*_stm32.c`, `scheduler_platform.c`, `uart_log.c` | explicit STM32 adapters and existing application diagnostics |
+| `Drivers/`, `Core/Startup/`, linker script | vendor support, startup and memory layout |
+| `tests/legacy` | historical adapter/mode oracle, never compiled into firmware |
+| `tests/`, `tools/`, `examples/environment_monitor` | regressions, build/audit/freeze tools and integrated non-traffic reuse demo |
+| `docs/` | architecture, verification and pending physical test/debug guides |
 
 ## Verification and demo
 
@@ -116,7 +118,7 @@ See the [architecture/dependency audit and migration plan](docs/m1-architecture-
 
 [`Libraries/Scheduler`](Libraries/Scheduler/README.md) now provides caller-owned instances/task storage, configurable capacity, context callbacks and injected critical sections. The existing SCH API delegates through a type-safe bridge and STM32 PRIMASK adapter; TIM2, application task registrations and the six modes remain unchanged. Only the ISR tick update is O(1).
 
-`python tests/run_tests.py` includes portable Scheduler tests, the two-instance example and legacy compatibility tests alongside M1/system regression. See [M2 verification, resource comparison and remaining limits](docs/m2-verification.md). M1 audit/results remain historical baseline documents. Hardware validation is still pending.
+`python tests/run_tests.py` includes portable Scheduler tests, the two-instance example and legacy compatibility tests alongside M1/system regression. See [Scheduler contracts and limitations](Libraries/Scheduler/README.md). M1 audit/results remain historical baseline documents. Hardware validation is still pending.
 
 ## M3 reusable Button and Digital Input
 
@@ -141,3 +143,19 @@ See [M4 verification](docs/m4-verification.md) for baseline audit, transition te
 [`Application`](Application/Inc/traffic_controller.h) now composes native M1-M5 components into an application-specific `TrafficController`. Each instance owns timing, modes, drafts, timers, buttons, devices and presentation state. `main.c` wires board dependencies and a native Scheduler runtime; TIM2 performs only its O(1) tick update. Obsolete singleton adapters are isolated in `tests/legacy`, outside firmware roots. Earlier milestone sections describe historical checkpoints; production uses this composition.
 
 See the [ownership/API/architecture diagram](docs/m6-architecture.md) and [M6 test, differential and ARM resource report](docs/m6-verification.md). `python tests/run_tests.py` includes two-controller isolation, native scheduling/failure/lifecycle tests and committed-M5 differential traces. No Logger abstraction, main merge or M7 work is included. Hardware verification is pending.
+
+## M7 frozen board-test candidate
+
+Software preparation is complete for **December 2, 2026**. Physical verification remains **PENDING**, PR #4 remains draft/unmerged, and stable main remains the fallback. Frozen source: `89c911023eb673a402499af9b23c635117a6888f`; subsequent documentation changes do not redefine the board image. No final submission tag is created.
+
+```sh
+python tests/run_tests.py
+python examples/environment_monitor/run.py
+python tools/build_firmware.py --cc "<toolchain>/arm-none-eabi-gcc.exe"
+python tools/audit_production.py --cc "<toolchain>/arm-none-eabi-gcc.exe"
+python tools/prepare_board_firmware.py --cc "<toolchain>/arm-none-eabi-gcc.exe" --framework-ref 89c911023eb673a402499af9b23c635117a6888f --verify-repeat
+```
+
+The [integrated environment monitor](examples/environment_monitor/README.md) reuses timer, Scheduler, Button, FSM, DHT20 and LCD1602 without TrafficController/HAL/UART. [M7 verification](docs/m7-verification.md) records lifecycle fixes, full regressions, architecture/target audit and cumulative resources. [Physical test plan](docs/hardware-test-plan.md) identifies the exact framework/fallback ELF/BIN paths and SHA-256 checksums; [debugger guide](docs/debugger-guide.md) explains actual watch expressions and read-only mode interpretation. Framework: 50,868 B Flash estimate / 3,160 B allocated SRAM. Firmware and command/checksum manifests stay in ignored build directories.
+
+Administrative Start/Stop now require a quiescent foreground boundary and report TC_BUSY during callbacks/dispatch. Restart reapplies current output without resetting phases/timers; Stop is not a timed pause. Existing synchronous I2C/UART latency, explicit LCD recovery, caller lifetime/cadence/wrap and sensor conversion-wait assumptions remain. A visual or breakpoint-paused observation cannot establish precise timing/electrical atomicity. Logger stays outside the reusable framework.

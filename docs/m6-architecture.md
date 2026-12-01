@@ -1,5 +1,7 @@
 # M6 ownership audit and migration plan
 
+M7 lifecycle addendum: [m7-verification.md](m7-verification.md) supersedes the administrative Start/Stop contract below with quiescent-only operations, explicit busy status and immediate output restoration. The M6 design/results remain a historical checkpoint.
+
 Verified M5 baseline: a77f2f5309cf5195d208c9305084c3693c2c8837; clean working tree and remote PR #4 head agree. Main remains 3d948b23d4ccdc6a4b7c5af7f0f20fc82918609b. All M1-M5 tests, standalone examples, 6259 mode snapshots and ARM build pass before composition. Exact baseline ELF/map/log are retained in ignored build/m6-baseline. GNU text/data/bss 48124/588/2668; Flash estimate 48712; allocated SRAM 3248. Compiler remains Arm GCC9.3.1, Cortex-M3 Thumb softfloat GNU11 -O0 -g3, nano/nosys, section GC and float printf, unchanged linker script.
 
 ## Audit before application migration
