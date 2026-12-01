@@ -1,5 +1,7 @@
 # SoftwareTimer (C99)
 
+Current production ownership: [M6 TrafficController composition](../../docs/m6-architecture.md) uses this library's native instance API. Compatibility-wrapper sections below describe historical milestones; those adapters now live only in `tests/legacy`, outside firmware source roots. The portable library API/examples remain unchanged.
+
 An instance-based one-shot software timer with an explicit `SoftwareTimer *self` parameter. This is composition in C: state belongs to each object; functions operate on that object. No C++, inheritance, virtual methods, heap, hardware clock, HAL, CMSIS or mutable library globals are involved.
 
 ## Files and integration

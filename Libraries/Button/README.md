@@ -1,5 +1,7 @@
 # Button and Digital Input (C99)
 
+Current production ownership: [M6 TrafficController composition](../../docs/m6-architecture.md) uses this library's native instance API. Compatibility-wrapper sections below describe historical milestones; those adapters now live only in `tests/legacy`, outside firmware source roots. The portable library API/examples remain unchanged.
+
 A reusable instance-based button processor. `DigitalInput` is a tiny header-only interface in `Libraries/DigitalInput/Inc/digital_input.h`; Button lives in `Inc/reusable_button.h` and `Src/reusable_button.c`. Both are independent of HAL/CMSIS, Scheduler, clocks, LCD and traffic modes. They allocate no memory and contain no mutable file-scope state. The application owns any number of contexts in static/local storage within available memory.
 
 ## Input and ownership

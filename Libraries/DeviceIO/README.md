@@ -13,7 +13,9 @@ See [device_io.h](Inc/device_io.h). Interfaces are copied by value into devices.
 | `DelayProvider` | `wait_ms(context, ms)` blocks during explicit initialization/clear operations only. Not a runtime software timer. |
 | `TrafficPairOutput` | `write(context, road1, road2)` applies one complete pair command. It has no failure/readback channel. Logical commanded state is not verified physical state. |
 
-The STM32 implementations are in `Core/Inc/device_io_stm32.h` and `Core/Src/device_io_stm32.c`. `STM32_I2CBus` takes a caller-owned handle context; `STM32_AppI2CBus` binds the existing I2C1 handle. Both read/write check BUSY then shift the address once, and map HAL OK/BUSY/TIMEOUT/error explicitly. `STM32_Clock` and `STM32_InitDelay` call HAL_GetTick/HAL_Delay. I2C1 remains 100 kHz; DHT20 uses 0x38/3 ms and LCD 0x21/2 ms.
+Current application ownership is documented in [M6 composition](../../docs/m6-architecture.md); M5 compatibility code is now isolated in `tests/legacy`.
+
+The STM32 implementations are in `Core/Inc/device_io_stm32.h` and `Core/Src/device_io_stm32.c`. `STM32_I2CBus` takes the explicit caller-owned handle context constructed by main for I2C1. The former singleton bus binding exists only in historical test support. Both read/write check BUSY then shift the address once, and map HAL OK/BUSY/TIMEOUT/error explicitly. `STM32_Clock` and `STM32_InitDelay` call HAL_GetTick/HAL_Delay. I2C1 remains 100 kHz; DHT20 uses 0x38/3 ms and LCD 0x21/2 ms.
 
 The precheck cannot eliminate the race before HAL starts. This HAL has a separate fixed 25 ms BUSY wait; the ordinary timeout is **not a strict transaction latency bound**. These are serialized synchronous operations, without DMA, an RTOS or interrupt-driven transfers. Existing UART logging also remains synchronous and outside the portable libraries. Logger/ByteSink abstraction is excluded from M5 by the user.
 
@@ -31,9 +33,9 @@ Header: [reusable_dht20.h](../DHT20/Inc/reusable_dht20.h). `DHT20Device` embeds 
 | `DHT20_RecordFailure` | Saturate count at 255; invalidate after two failures, retain old numeric values. |
 | `DHT20_Latest`, `DHT20_IsPending`, `DHT20_CRC8` | Borrowed read-only measurement, lifecycle query and protocol helper. A successful frame restores validity/count=0. |
 
-The **caller must wait more than 80 ms** between a successful Trigger and Fetch. The driver has no clock and cannot detect an early fetch; a mock-ready early frame is explicitly accepted in tests. The application keeps the initial trigger at five 10 ms ticks, period 400 ticks, and one-shot fetch at ten ticks. The compatibility adapter registers the fetch, handles registration failure by Cancel + RecordFailure, and logs application messages. A future request can recover. There is no orphaned pending state when the Scheduler is full.
+The **caller must wait more than 80 ms** between a successful Trigger and Fetch. The driver has no clock and cannot detect an early fetch; a mock-ready early frame is explicitly accepted in tests. The application keeps the initial trigger at five 10 ms ticks, period 400 ticks, and one-shot fetch at ten ticks. TrafficController registers the native fetch callback, handles registration failure by Cancel + RecordFailure, and logs application messages. A future request can recover. There is no orphaned pending state when the Scheduler is full.
 
-`Core/Inc/dht20.h` preserves `DHT20_Data` as a const view returned from the sole instance, without a copied global measurement. Existing readers continue to compile. Code assigning the former variable must migrate; taking an independently linked writable global symbol is no longer supported. A confirmed initializer defect is corrected: failed final calibration writes are now reported rather than silently ignored, with fault-injection coverage. Successful initialization still does not perform a new final calibration readback.
+Production reads `DHT20_Latest(&controller.sensor)` from the sole owned device. The former `DHT20_Data` const projection is retained only in `tests/legacy`, with no production global. A confirmed M5 initializer defect was corrected: failed final calibration writes are reported rather than silently ignored, with fault-injection coverage. Successful initialization still does not perform a new final calibration readback.
 
 Two contexts can be independent on separate buses/mock contexts. Two physical 0x38 sensors need separate buses or multiplexing; instance allocation does not resolve fixed-address collisions.
 
@@ -51,9 +53,9 @@ Header: [reusable_lcd1602.h](../LCD1602/Inc/reusable_lcd1602.h). `LCD1602Device`
 | `LCD1602_InvalidateCache` | Mark every character unknown without changing desired content or issuing I/O. |
 | `LCD1602_Clear/Cursor/WriteString` | Explicit immediate compatibility calls invalidate the entire cache; queued text remains and Service will restore it. Cursor validates bounds; WriteString writes at most 16 bytes and aborts at first error. Clear requires the initialization-delay provider and retains the old 2 ms wait. These immediate operations do not have the two-transaction Service limit. |
 
-The normal application uses a 500 ms retry deadline sampled **after** the failed transaction. Time comparison permits wraparound provided service gaps and deadlines stay within the half-range (less than 2^31 ms). Retry may be zero. Reinitialization is explicit and quiescent: initialization does not cancel an existing backoff or reset queued content. Configuration resets the complete context. Failed/partial transfers, disconnection and panel power loss may leave physical nibble/cursor state uncertain; cache invalidation is not automatic electrical/protocol recovery. The legacy void initializer continues not to surface LCD startup failure to main; the generic API now makes it available to other users.
+The normal application uses a 500 ms retry deadline sampled **after** the failed transaction. Time comparison permits wraparound provided service gaps and deadlines stay within the half-range (less than 2^31 ms). Retry may be zero. Reinitialization is explicit and quiescent: initialization does not cancel an existing backoff or reset queued content. Configuration resets the complete context. Failed/partial transfers, disconnection and panel power loss may leave physical nibble/cursor state uncertain; cache invalidation is not automatic electrical/protocol recovery. TrafficController records the generic startup result without unnecessarily stopping traffic; full panel reinitialization is still explicit.
 
-`Core/Src/lcd.c` remains the application presenter: Automatic/Manual/tuning/Saved/FIX/REV/Night/Warning text, environmental formatting and the one-second Manual correction notice. Error Wait ownership remains enforced by the existing main-loop guard. Direct legacy cursor/string calls now invalidate cache, correcting stale confirmed-content assumptions; buffered refresh reasserts desired text afterward. Immediate Clear remains startup-only in normal application usage; no new blocking runtime delays are introduced.
+`Application/Src/traffic_presenter.c` is the application presenter: Automatic/Manual/tuning/Saved/FIX/REV/Night/Warning text, environmental formatting and the one-second Manual correction notice. Error Wait ownership is enforced inside TrafficController_Update. Direct legacy cursor/string calls now invalidate cache, correcting stale confirmed-content assumptions; buffered refresh reasserts desired text afterward. Immediate Clear remains startup-only in normal application usage; no new blocking runtime delays are introduced.
 
 ## TrafficPair
 
@@ -61,7 +63,7 @@ Header: [traffic_pair.h](../TrafficPair/Inc/traffic_pair.h). `TrafficPair` store
 
 `STM32_TrafficOutput` validates a caller-owned configuration: GPIOB only, four nonzero single-bit uint16 masks, no overlap. Keep the validated configuration immutable while borrowed. The callback computes disjoint set/reset masks and performs one volatile BSRR write, touching no unrelated pins. It transports valid logical codes supplied by TrafficPair; it does not duplicate its safety policy or provide electrical feedback. Atomicity is only within this one GPIO port.
 
-`Core/Src/traffic_light.c` preserves all nine paired-mode mappings and the eight TL1/TL2 functions. Startup still calls all-red before HAL_GPIO_Init enables the output pins. Logical safety is tested separately from register-mask construction.
+`Application/Src/traffic_controller.c` preserves the nine application paired-mode mappings using its owned TrafficPair. The old TL1/TL2 compatibility functions exist only in historical test targets. Startup still calls all-red before HAL_GPIO_Init enables the output pins. Logical safety is tested separately from register-mask construction.
 
 ## Standalone reuse
 
@@ -75,4 +77,4 @@ gcc -std=c99 -pedantic -Wall -Wextra -Werror \
   -o environment_display
 ```
 
-For the minimal sensor lifecycle: Configure -> Initialize(startup delay) -> Trigger -> application wait >80 ms -> Fetch -> Latest. For LCD: Configure -> Initialize -> SetRow -> repeatedly Service. For paired output: Configure -> SetPair. Run `python tests/run_tests.py` for all standalone driver, two-instance, STM32-mock, compatibility and prior-milestone tests. See [M5 verification](../../docs/m5-verification.md) for ARM costs and remaining hardware work.
+For the minimal sensor lifecycle: Configure -> Initialize(startup delay) -> Trigger -> application wait >80 ms -> Fetch -> Latest. For LCD: Configure -> Initialize -> SetRow -> repeatedly Service. For paired output: Configure -> SetPair. Run `python tests/run_tests.py` for all standalone driver, two-instance, STM32-mock, compatibility and prior-milestone tests. See [M5 device verification](../../docs/m5-verification.md) and [current M6 composition/resources](../../docs/m6-verification.md) for target costs and pending hardware work.

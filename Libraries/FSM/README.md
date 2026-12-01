@@ -1,5 +1,7 @@
 # FSM — reusable C99 state lifecycle engine
 
+Current production ownership: [M6 TrafficController composition](../../docs/m6-architecture.md) uses this library's native instance API. Compatibility-wrapper sections below describe historical milestones; those adapters now live only in `tests/legacy`, outside firmware source roots. The portable library API/examples remain unchanged.
+
 `Inc/reusable_fsm.h` and `Src/reusable_fsm.c` implement the State Pattern in C: each immutable `FSMState` supplies optional enter/update/exit function pointers; a caller-owned `FSM` holds the current descriptor and application context. There is no HAL/CMSIS, Timer, Scheduler, Button, mode number, dynamic allocation, mutable library global, event queue or hierarchical/asynchronous state machinery.
 
 ## Ownership and initialization contract

@@ -135,3 +135,9 @@ See [M4 verification](docs/m4-verification.md) for baseline audit, transition te
 [DHT20, LCD1602, TrafficPair and DeviceIO](Libraries/DeviceIO/README.md) now separate portable instance-owned protocol/state from STM32 hardware access and application scheduling/presentation. Legacy APIs delegate through thin adapters; I2C1/pin mappings, six modes, sensor scheduling and paired single-write GPIO output remain in place. Logger/ByteSink abstraction is excluded from M5; the existing UART implementation is retained.
 
 `python tests/run_tests.py` includes portable fault/two-instance tests and the standalone environmental-display example. See [M5 scope](docs/m5-spec.md) and [verification/resource report](docs/m5-verification.md). Work continues in the same Draft PR #4 on `refactor/framework-development`; main remains the stable fallback. Hardware verification is pending. M6 composition has not started.
+
+## M6 TrafficController composition
+
+[`Application`](Application/Inc/traffic_controller.h) now composes native M1-M5 components into an application-specific `TrafficController`. Each instance owns timing, modes, drafts, timers, buttons, devices and presentation state. `main.c` wires board dependencies and a native Scheduler runtime; TIM2 performs only its O(1) tick update. Obsolete singleton adapters are isolated in `tests/legacy`, outside firmware roots. Earlier milestone sections describe historical checkpoints; production uses this composition.
+
+See the [ownership/API/architecture diagram](docs/m6-architecture.md) and [M6 test, differential and ARM resource report](docs/m6-verification.md). `python tests/run_tests.py` includes two-controller isolation, native scheduling/failure/lifecycle tests and committed-M5 differential traces. No Logger abstraction, main merge or M7 work is included. Hardware verification is pending.

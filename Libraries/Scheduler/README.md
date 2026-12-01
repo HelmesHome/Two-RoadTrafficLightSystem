@@ -1,5 +1,7 @@
 # Scheduler (C99, instance-based delta list)
 
+Current production ownership: [M6 TrafficController composition](../../docs/m6-architecture.md) uses this library's native instance API. Compatibility-wrapper sections below describe historical milestones; those adapters now live only in `tests/legacy`, outside firmware source roots. The portable library API/examples remain unchanged.
+
 `Inc/reusable_scheduler.h` and `Src/reusable_scheduler.c` form a platform-independent cooperative scheduler. The implementation has no mutable file-scope state, HAL/CMSIS/application includes, logging or allocation. All state belongs to a `Scheduler` object and its caller-owned task array. See [M2 verification](../../docs/m2-verification.md) for test/resource evidence; M1's [architecture audit](../../docs/m1-architecture-audit.md) is the historical pre-M2 inventory.
 
 ## Ownership and API
