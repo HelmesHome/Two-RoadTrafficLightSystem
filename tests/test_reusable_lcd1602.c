@@ -19,6 +19,12 @@ int main(void) {
     assert(!LCD1602_Configure(&other,mock_bus(&m),mock_clock(&m),128,2,500));
     assert(!LCD1602_Configure(&other,mock_bus(&m),mock_clock(&m),0x21,2,UINT32_MAX));
     assert(LCD1602_Initialize(&d,mock_delays(&m))==IO_OK);
+    const uint8_t commands[]={0x30,0x30,0x30,0x20,0x28,0x08,0x01,0x06,0x0C};
+    for(unsigned i=0;i<9;i++) {
+        uint8_t high=commands[i]&0xF0,low=(uint8_t)(commands[i]<<4);
+        const uint8_t expected[]={high|0x0C,high|0x08,low|0x0C,low|0x08};
+        assert(!memcmp(m.log[i].bytes,expected,4));
+    }
     assert(m.writes==9 && m.now==82 && m.delay_count==10);
     assert(m.log[0].address==0x21 && m.log[0].timeout==2 && m.log[0].length==4);
     const uint8_t first[]={0x3C,0x38,0x0C,0x08};
@@ -31,6 +37,8 @@ int main(void) {
     assert(!LCD1602_SetCharacter(&d,0,16,'x'));
     unsigned before=m.calls;
     assert(LCD1602_Service(&d)==IO_OK && m.calls==before+2 && d.confirmed_mask==1);
+    const uint8_t letter_a[]={0x4D,0x49,0x1D,0x19};
+    assert(!memcmp(m.log[before+1].bytes,letter_a,4));
     assert(LCD1602_Service(&d)==IO_OK && d.confirmed_mask==0x10001);
     flush(&d);before=m.calls;assert(LCD1602_Service(&d)==IO_OK && m.calls==before);
     assert(LCD1602_SetCharacter(&d,0,0,0));assert(LCD1602_Service(&d)==IO_OK);

@@ -9,6 +9,7 @@ static void frame(MockDeviceBus *m,uint32_t humidity,uint32_t temperature) {
 }
 static void sample(DHT20Device *d) { assert(DHT20_Trigger(d)==DHT20_OK);assert(DHT20_Fetch(d)==DHT20_OK); }
 int main(void) {
+ const uint8_t known[]={0x18,0x80,0,0x06,0,0};assert(DHT20_CRC8(known,6)==0x23);
  MockDeviceBus m={0};m.status=0x18;DHT20Device d;
  assert(!DHT20_Configure(NULL,mock_bus(&m),0x38,3));assert(!DHT20_Configure(&d,(I2CBus){0},0x38,3));
  assert(!DHT20_Configure(&d,mock_bus(&m),0x80,3));assert(DHT20_Configure(&d,mock_bus(&m),0x38,3));

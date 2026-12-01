@@ -78,6 +78,9 @@ void fsm_night_run(void) { night_updates++;fsm_night_run_impl(); }
 #include "../Core/Src/global.c"
 #include "../Core/Src/dht20.c"
 #include "../Core/Src/uart_log.c"
+#define road1 application_traffic.road1
+#define road2 application_traffic.road2
+#define TL_MASK (TL1_A_Pin | TL1_B_Pin | TL2_A_Pin | TL2_B_Pin)
 #define desired_rows application_display.desired
 #define prev_rows application_display.confirmed
 #define lcd_i2c_backoff application_display.backoff

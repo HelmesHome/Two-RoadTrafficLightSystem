@@ -14,7 +14,7 @@ for source, name in [('tests/test_sw_timer.c','test_sw_timer'),
  subprocess.run([str(out/(name+'.exe'))],cwd=root,check=True)
 subprocess.run([args.cc,'-std=c11','-Wall','-Wextra','-Werror','-Itests/mocks','-ICore/Inc',library_inc,'tests/test_timer_adapter.c','Core/Src/software_timer.c',library_src,'-o',str(out/'test_timer_adapter.exe')],cwd=root,check=True)
 subprocess.run([str(out/'test_timer_adapter.exe')],cwd=root,check=True)
-subprocess.run([args.cc,'-std=c11','-Wall','-Wextra','-Werror','-Wno-misleading-indentation','-g','-Itests/mocks','-ICore/Inc',library_inc,'tests/test_system.c',library_src,'-ILibraries/Scheduler/Inc','Libraries/Scheduler/Src/reusable_scheduler.c','Core/Src/scheduler_platform.c','-ILibraries/Button/Inc','-ILibraries/DigitalInput/Inc','Libraries/Button/Src/reusable_button.c','Core/Src/digital_input_stm32.c','-ILibraries/FSM/Inc','Libraries/FSM/Src/reusable_fsm.c','-ILibraries/DeviceIO/Inc','-ILibraries/DHT20/Inc','Libraries/DHT20/Src/reusable_dht20.c','Core/Src/device_io_stm32.c','-ILibraries/LCD1602/Inc','Libraries/LCD1602/Src/reusable_lcd1602.c','-o',str(out/'test_system.exe')],cwd=root,check=True)
+subprocess.run([args.cc,'-std=c11','-Wall','-Wextra','-Werror','-Wno-misleading-indentation','-g','-Itests/mocks','-ICore/Inc',library_inc,'tests/test_system.c',library_src,'-ILibraries/Scheduler/Inc','Libraries/Scheduler/Src/reusable_scheduler.c','Core/Src/scheduler_platform.c','-ILibraries/Button/Inc','-ILibraries/DigitalInput/Inc','Libraries/Button/Src/reusable_button.c','Core/Src/digital_input_stm32.c','-ILibraries/FSM/Inc','Libraries/FSM/Src/reusable_fsm.c','-ILibraries/DeviceIO/Inc','-ILibraries/DHT20/Inc','Libraries/DHT20/Src/reusable_dht20.c','Core/Src/device_io_stm32.c','-ILibraries/LCD1602/Inc','Libraries/LCD1602/Src/reusable_lcd1602.c','-ILibraries/TrafficPair/Inc','Libraries/TrafficPair/Src/traffic_pair.c','-o',str(out/'test_system.exe')],cwd=root,check=True)
 subprocess.run([str(out/'test_system.exe')],cwd=root,check=True)
 # Scheduler executables intentionally have no platform or mock include paths.
 scheduler_checks=['-fsanitize=address,undefined','-fno-omit-frame-pointer','-g'] if args.sanitize else []
@@ -48,15 +48,19 @@ subprocess.run([args.cc,'-std=c99','-pedantic','-Wall','-Wextra','-Werror','-Wno
 subprocess.run([str(out/'test_reusable_dht20.exe')],cwd=root,check=True)
 subprocess.run([args.cc,'-std=c99','-pedantic','-Wall','-Wextra','-Werror','-ILibraries/DeviceIO/Inc','-ILibraries/LCD1602/Inc','-Itests','tests/test_reusable_lcd1602.c','Libraries/LCD1602/Src/reusable_lcd1602.c','-o',str(out/'test_reusable_lcd1602.exe')],cwd=root,check=True)
 subprocess.run([str(out/'test_reusable_lcd1602.exe')],cwd=root,check=True)
+subprocess.run([args.cc,'-std=c99','-pedantic','-Wall','-Wextra','-Werror','-ILibraries/DeviceIO/Inc','-ILibraries/TrafficPair/Inc','tests/test_traffic_pair.c','Libraries/TrafficPair/Src/traffic_pair.c','-o',str(out/'test_traffic_pair.exe')],cwd=root,check=True)
+subprocess.run([str(out/'test_traffic_pair.exe')],cwd=root,check=True)
 subprocess.run([args.cc,'-std=c11','-Wall','-Wextra','-Werror','-Itests/mocks','-ICore/Inc','-ILibraries/DeviceIO/Inc','tests/test_device_io_stm32.c','Core/Src/device_io_stm32.c','-o',str(out/'test_device_io.exe')],cwd=root,check=True)
 subprocess.run([str(out/'test_device_io.exe')],cwd=root,check=True)
+subprocess.run([args.cc,'-std=c99','-pedantic','-Wall','-Wextra','-Werror','-ILibraries/DeviceIO/Inc','-ILibraries/DHT20/Inc','-ILibraries/LCD1602/Inc','Libraries/DeviceIO/examples/environment_display.c','Libraries/DHT20/Src/reusable_dht20.c','Libraries/LCD1602/Src/reusable_lcd1602.c','-o',str(out/'environment_display.exe')],cwd=root,check=True)
+subprocess.run([str(out/'environment_display.exe')],cwd=root,check=True)
 s=(root/'Core/Src/main.c').read_text()
 assert s.count('fsm_global_init();') == 1 and 'fsm_automatic_init(0);' not in s
 assert s.index('traffic_set_pair(TL_PAIR_ALL_RED);',s.index('static void MX_GPIO_Init(void)\n{')) < s.index('HAL_GPIO_Init(GPIOB')
 assert 'if (!((system_mode >= 3 && system_mode <= 5) && fsm_tuning_is_error_wait()))' in s
 for f in root.glob('Core/Src/fsm_*.c'):
  assert 'HAL_GPIO_' not in f.read_text() and 'HAL_I2C_' not in f.read_text()
-t=(root/'Core/Src/traffic_light.c').read_text();assert t.count('->BSRR =')==1 and 'HAL_GPIO_WritePin' not in t
+t=(root/'Core/Src/device_io_stm32.c').read_text();assert t.count('->BSRR =')==1 and 'HAL_GPIO_WritePin' not in (root/'Core/Src/traffic_light.c').read_text()
 print('Static startup / environment guard / FSM driver boundaries / single BSRR site: PASS')
 
 # Both managed configurations must discover the library, not its example main.
@@ -75,7 +79,9 @@ for config in ET.parse(root/'.cproject').getroot().findall('.//cconfiguration'):
  assert 'Libraries/DHT20/Src' in entries
  assert '../Libraries/LCD1602/Inc' in includes
  assert 'Libraries/LCD1602/Src' in entries
+ assert '../Libraries/TrafficPair/Inc' in includes
+ assert 'Libraries/TrafficPair/Src' in entries
  assert '../Libraries/Button/Inc' in includes
  assert '../Libraries/DigitalInput/Inc' in includes
  assert not any(entry and 'examples' in entry for entry in entries)
-print('CubeIDE Debug/Release SoftwareTimer + Scheduler + Button + FSM include/source entries: PASS')
+print('CubeIDE Debug/Release M1-M5 include/source entries: PASS')

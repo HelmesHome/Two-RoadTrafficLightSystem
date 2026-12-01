@@ -2,6 +2,7 @@
 #include <assert.h>
 #include <stdio.h>
 I2C_HandleTypeDef hi2c1;
+GPIO_TypeDef mock_a,mock_b,mock_c;
 int mock_bus_busy;
 static HAL_StatusTypeDef result=HAL_OK;
 static unsigned transactions;
@@ -28,5 +29,23 @@ int main(void) {
  before=transactions;assert(bus.write(bus.context,0x80,bytes,1,1)==IO_INVALID);
  assert(bus.read(bus.context,0x38,NULL,1,1)==IO_INVALID && transactions==before);
  Clock clock=STM32_Clock();DelayProvider delay=STM32_InitDelay();delay.wait_ms(delay.context,20);assert(clock.now_ms(clock.context)==20);
+ STM32TrafficOutput pins={GPIOB,TL1_A_Pin,TL1_B_Pin,TL2_A_Pin,TL2_B_Pin};
+ TrafficPairOutput output=STM32_TrafficOutput(&pins);assert(output.write);
+ uint32_t mask=TL1_A_Pin|TL1_B_Pin|TL2_A_Pin|TL2_B_Pin;
+ for(unsigned first=0;first<4;first++)for(unsigned second=0;second<4;second++) {
+  output.write(output.context,(uint8_t)first,(uint8_t)second);
+  uint32_t set=mock_b.BSRR&0xFFFF,reset=mock_b.BSRR>>16;
+  uint32_t expected=((first&2)?TL1_A_Pin:0)|((first&1)?TL1_B_Pin:0)|((second&2)?TL2_A_Pin:0)|((second&1)?TL2_B_Pin:0);
+  assert(set==expected && !(set&reset) && (set|reset)==mask);
+  uint32_t old=0xA55A,updated=(old|set)&~reset;
+  assert((updated&~mask)==(old&~mask));
+ }
+ output.write(output.context,3,3);assert(mock_b.BSRR==mask);
+ STM32TrafficOutput bad_pins=pins;bad_pins.port=GPIOA;assert(!STM32_TrafficOutput(&bad_pins).write);
+ bad_pins=pins;bad_pins.road1_a=0;assert(!STM32_TrafficOutput(&bad_pins).write);
+ bad_pins=pins;bad_pins.road1_a|=pins.road1_b;assert(!STM32_TrafficOutput(&bad_pins).write);
+ bad_pins=pins;bad_pins.road2_a=pins.road1_a;assert(!STM32_TrafficOutput(&bad_pins).write);
+ assert(!STM32_TrafficOutput(NULL).write);
+ puts("STM32 TrafficOutput BSRR masks/unrelated pins/startup latch/config validation PASS");
  puts("DeviceIO STM32 address/status/BUSY/clock/init-delay tests PASS");return 0;
 }
