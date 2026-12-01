@@ -1,16 +1,13 @@
 /*
  * software_timer.h
  *
- * Legacy application timer-ID API; delegates to Libraries/SoftwareTimer.
- * Call timer_run() to account time before queries; expiry is consumed once.
- * Zero duration expires immediately. Invalid IDs are ignored/return zero.
- * Owned by the main cooperative context; not safe for concurrent ISR access.
+ * Monotonic millisecond software timers updated by the 10 ms scheduler task.
  */
 
 #ifndef INC_SOFTWARE_TIMER_H_
 #define INC_SOFTWARE_TIMER_H_
 
-#include <stdint.h>
+#include "main.h"
 
 #define TIMER_AUTO          0
 #define TIMER_TUNING_BLINK  1
