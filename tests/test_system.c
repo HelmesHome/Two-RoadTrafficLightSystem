@@ -55,8 +55,8 @@ static void reset_sch(void) { irq_mask=0; SCH_Init(); memset(calls,0,sizeof call
 static void scheduler_tests(void) {
     reset_sch();
     uint32_t tail=SCH_Add_Task(c,9,0), head=SCH_Add_Task(a,3,0), mid=SCH_Add_Task(b,6,0);
-    assert(SCH_count==3 && SCH_tasks_G[0].TaskID==head && SCH_tasks_G[1].TaskID==mid && SCH_tasks_G[2].TaskID==tail);
-    assert(SCH_tasks_G[0].Delay==3 && SCH_tasks_G[1].Delay==3 && SCH_tasks_G[2].Delay==3);
+    assert(legacy_scheduler.count==3 && legacy_tasks[0].id==head && legacy_tasks[1].id==mid && legacy_tasks[2].id==tail);
+    assert(legacy_tasks[0].delay==3 && legacy_tasks[1].delay==3 && legacy_tasks[2].delay==3);
     ticks(9); SCH_Dispatch_Tasks(); assert(calls[0]==1 && calls[1]==1 && calls[2]==1);
     SCH_Dispatch_Tasks(); assert(calls[0]==1); /* one-shot */
     reset_sch(); SCH_Add_Task(a,2,0); SCH_Add_Task(b,2,0); SCH_Add_Task(c,2,0);
@@ -68,7 +68,7 @@ static void scheduler_tests(void) {
         ticks(1); SCH_Dispatch_Tasks(); assert(calls[2]==(pos!=2));
     }
     reset_sch(); uint32_t id=SCH_Add_Task(a,0,3); SCH_Dispatch_Tasks(); assert(calls[0]==1);
-    ticks(8); SCH_Dispatch_Tasks(); assert(calls[0]==2 && SCH_tasks_G[0].TaskID==id && SCH_tasks_G[0].Delay==1);
+    ticks(8); SCH_Dispatch_Tasks(); assert(calls[0]==2 && legacy_tasks[0].id==id && legacy_tasks[0].delay==1);
     ticks(1); SCH_Dispatch_Tasks(); assert(calls[0]==3); assert(SCH_Delete_Task(id));
     assert(!SCH_Delete_Task(id) && !SCH_Delete_Task(0) && !SCH_Add_Task(NULL,0,0));
     assert(!SCH_Add_Task(a,UINT32_MAX,0));
@@ -78,15 +78,15 @@ static void scheduler_tests(void) {
     irq_mask=1; assert(SCH_Add_Task(a,1,0)); assert(irq_mask==1); irq_mask=0;
     for(unsigned i=0;i<10000;i++) {
         reset_sch(); uint32_t x=SCH_Add_Task(a,i%11,0); ticks(i%7); SCH_Add_Task(b,3,0);
-        SCH_Delete_Task(x); ticks(3); SCH_Dispatch_Tasks(); assert(calls[1]==1 && SCH_count==0);
+        SCH_Delete_Task(x); ticks(3); SCH_Dispatch_Tasks(); assert(calls[1]==1 && legacy_scheduler.count==0);
     }
-    reset_sch(); sch_ticks=accounted_ticks=UINT32_MAX-2; SCH_Add_Task(a,5,2);
+    reset_sch(); legacy_scheduler.ticks=legacy_scheduler.accounted_ticks=UINT32_MAX-2; SCH_Add_Task(a,5,2);
     ticks(5); SCH_Dispatch_Tasks(); assert(calls[0]==1); ticks(2); SCH_Dispatch_Tasks(); assert(calls[0]==2);
-    reset_sch(); assert(SCH_Add_Task(a,100,0)==1);next_task_id=UINT32_MAX;
+    reset_sch(); assert(SCH_Add_Task(a,100,0)==1);legacy_scheduler.next_id=UINT32_MAX;
     assert(SCH_Add_Task(b,100,0)==UINT32_MAX);assert(SCH_Add_Task(c,100,0)==2);
     reset_sch(); SCH_Add_Task(timed_callback,0,5);SCH_Dispatch_Tasks();assert(calls[0]==1);
     ticks(2);SCH_Dispatch_Tasks();assert(calls[0]==1);ticks(1);SCH_Dispatch_Tasks();assert(calls[0]==2);
-    reset_sch();id=SCH_Add_Task(fill_callback,0,10);SCH_Dispatch_Tasks();assert(SCH_count==10 && SCH_tasks_G[0].TaskID==id);
+    reset_sch();id=SCH_Add_Task(fill_callback,0,10);SCH_Dispatch_Tasks();assert(legacy_scheduler.count==10 && legacy_tasks[0].id==id);
     puts("SCH-01..12 PASS (including 10000 operation rounds and tick wrap)");
 }
 static void traffic_tests(void) {
@@ -103,7 +103,7 @@ static void traffic_tests(void) {
     traffic_set_pair(TL_PAIR_GREEN_RED); TL2_Set_Green(); assert(road1==3 && road2==3);
     puts("TL-01..05 PASS; TL-06 startup statically checked by runner");
 }
-static void press(unsigned n) { button_flag[n]=1; fsm_global_run(); }
+static void press(unsigned n) { app_buttons[n].events |= BUTTON_EVENT_PRESS; fsm_global_run(); }
 static void advance(unsigned ms) { now_ms+=ms; timer_run(); }
 static void defaults(void) { red_duration=5;green_duration=3;amber_duration=2; }
 static void tuning_start(int r,int g,int amb) {
@@ -153,12 +153,12 @@ static void fsm_tests(void) {
     tuning_start(5,6,2);press(3);pending_green=0;advance(10000);fsm_global_run();
     assert(red_duration==5 && green_duration==3 && system_mode==3);
     tuning_commit_drafts(100,99,1);assert(red_duration==5);
-    tuning_start(5,6,2);press(3);button_flag[0]=button_flag[3]=1;fsm_global_run();assert(system_mode==3 && draft_green==6 && red_duration==5 && tune_substate==TUNE_STATE_EDIT);
+    tuning_start(5,6,2);press(3);app_buttons[0].events |= BUTTON_EVENT_PRESS;app_buttons[3].events |= BUTTON_EVENT_PRESS;fsm_global_run();assert(system_mode==3 && draft_green==6 && red_duration==5 && tune_substate==TUNE_STATE_EDIT);
     system_mode=4;fsm_tuning_init();draft_red=3;edit_val=5;press(3);assert(fsm_tuning_is_error_wait() && !err_can_auto_fix);
     system_mode=3;fsm_tuning_enter_session();edit_val=99;press(0);assert(system_mode==4 && draft_red==5);
     system_mode=3;fsm_tuning_init();edit_val=99;press(1);assert(edit_val==99);edit_val=1;press(2);assert(edit_val==1);
-    button_flag[1]=button_flag[2]=1;fsm_global_run();assert(edit_val==1);
-    button_flag[0]=button_flag[3]=1;fsm_global_run();assert(system_mode==4 && draft_red==5);
+    app_buttons[1].events |= BUTTON_EVENT_PRESS;app_buttons[2].events |= BUTTON_EVENT_PRESS;fsm_global_run();assert(edit_val==1);
+    app_buttons[0].events |= BUTTON_EVENT_PRESS;app_buttons[3].events |= BUTTON_EVENT_PRESS;fsm_global_run();assert(system_mode==4 && draft_red==5);
     system_mode=5;fsm_tuning_init();press(0);assert(system_mode==6 && road1==1 && road2==1);
     advance(499);fsm_global_run();assert(road1==1);advance(1);fsm_global_run();assert(road1==0 && road2==0);
     press(1);assert(road1==3 && !sw_timers[TIMER_NIGHT_BLINK].active);advance(1000);fsm_global_run();assert(road1==3);
@@ -179,7 +179,7 @@ static void fsm_tests(void) {
 static void peripheral_tests(void) {
     reset_sch();bus_fail=0;measurement_pending=0;memset(&DHT20_Data,0,sizeof DHT20_Data);
     uint8_t frame[7]={0x18,0x80,0,0x06,0,0,0};memcpy(sensor_frame,frame,7);sensor_frame[6]=dht20_calc_crc8(sensor_frame,6);
-    Task_DHT20_Trigger();assert(measurement_pending && SCH_count==1);Task_DHT20_Trigger();assert(SCH_count==1);
+    Task_DHT20_Trigger();assert(measurement_pending && legacy_scheduler.count==1);Task_DHT20_Trigger();assert(legacy_scheduler.count==1);
     ticks(9);SCH_Dispatch_Tasks();assert(!DHT20_Data.valid);ticks(1);SCH_Dispatch_Tasks();assert(DHT20_Data.valid && DHT20_Data.Humidity==50.0f && DHT20_Data.Temperature==25.0f);
     float temp=DHT20_Data.Temperature;sensor_frame[6]^=1;
     Task_DHT20_Trigger();ticks(10);SCH_Dispatch_Tasks();assert(DHT20_Data.valid && DHT20_Data.Temperature==temp);
@@ -205,4 +205,49 @@ static void peripheral_tests(void) {
     lcd_write_row_padded(0,"BUS BUSY");LCD_Service();assert(tx_calls==before && lcd_i2c_backoff);mock_bus_busy=0;
     puts("PER-01..07 PASS (mock I2C/UART; physical reconnection remains pending)");
 }
-int main(void) { scheduler_tests();traffic_tests();fsm_tests();peripheral_tests();puts("ALL HOST TESTS PASS");return 0; }
+/* Mock electrical traces through the production adapter and unchanged FSMs. */
+static void app_input(unsigned index, bool released) {
+    STM32DigitalInput *input=&button_inputs[index];
+    if(released) input->port->ODR |= input->pin;
+    else input->port->ODR &= ~input->pin;
+}
+static void app_polls(unsigned count) {
+    while(count--) {now_ms+=10;timer_run();button_reading();fsm_global_run();}
+}
+static void release_all(void) {for(unsigned i=0;i<4;i++) app_input(i,true);app_polls(3);}
+static void button_mode_tests(void) {
+    defaults();now_ms=0;timer_init();mock_a.ODR=mock_b.ODR=mock_c.ODR=0xFFFF;
+    button_init();system_mode=1;fsm_automatic_init(0);
+    app_input(0,false);app_polls(303);assert(system_mode==2);
+    release_all();app_input(1,false);app_polls(3);int phase=get_manual_state();
+    app_polls(300);assert(get_manual_state()==phase); /* Manual ignores repeats. */
+    app_input(0,false);app_polls(3);assert(system_mode==3);
+    app_polls(200);assert(edit_val==red_duration); /* Held BTN2 blocked at entry. */
+    release_all();int before=edit_val;
+    app_input(1,false);app_input(2,false);app_polls(203);assert(edit_val==before);
+    release_all();edit_val=99;
+    app_input(0,false);app_input(3,false);app_polls(3);
+    assert(system_mode==4 && draft_red==5);app_polls(200);assert(draft_amber==2);
+    release_all();app_input(1,false);app_polls(3);
+    app_input(0,false);app_polls(3);assert(system_mode==5);
+    app_polls(200);assert(edit_val==draft_green);
+    app_input(0,true);app_polls(3);app_input(2,false);app_polls(3);
+    app_input(0,false);app_polls(3);assert(system_mode==6);
+    app_polls(300);assert(night_submode==NIGHT_SUB_BLINK_AMBER);
+    release_all();app_input(1,false);app_polls(303);assert(night_submode==NIGHT_SUB_WARN_RED);
+    app_input(1,true);app_polls(3);app_input(1,false);app_polls(3);assert(night_submode==NIGHT_SUB_BLINK_AMBER);
+    app_input(0,false);app_polls(303);assert(system_mode==1);
+    release_all();
+    system_mode=3;fsm_tuning_enter_session();app_polls(3);edit_val=6;
+    app_input(3,false);app_polls(3);assert(draft_red==6);edit_val=7;
+    app_polls(300);assert(draft_red==6); /* Held confirm never reconfirms edit. */
+    app_input(0,false);app_polls(3);assert(system_mode==4);app_polls(150);assert(draft_amber==2);
+    release_all();
+    tuning_start(5,6,2);app_polls(3);app_input(3,false);app_polls(3);
+    assert(fsm_tuning_is_error_wait());app_polls(200);
+    app_input(0,false);app_polls(3);assert(system_mode==3 && draft_green==6);
+    app_polls(200);assert(system_mode==3 && draft_green==6 && red_duration==5);
+    release_all();app_input(1,false);app_polls(3);assert(edit_val==6);
+    puts("BTN-R32..38 PASS (mock GPIO traces: priorities, all held buttons, Error Wait, Manual/Night)");
+}
+int main(void) { scheduler_tests();traffic_tests();fsm_tests();peripheral_tests();button_mode_tests();puts("ALL HOST TESTS PASS");return 0; }
