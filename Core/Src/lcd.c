@@ -1,147 +1,34 @@
-/*
- * lcd.c
- *
- *  Created on: Nov 13, 2026
- *      Author: Admin
- */
-
+/* Application presentation and legacy API; protocol/cache live in LCD1602. */
 #include "lcd.h"
 #include "dht20.h"
-#include "main.h"
+#include "reusable_lcd1602.h"
+#include "device_io_stm32.h"
 #include <stdio.h>
-#include <string.h>
-
-extern I2C_HandleTypeDef hi2c1;
-
-#define SLAVE_ADDRESS_LCD   (0x21)
-#define LCD_I2C_TIMEOUT_MS  2
-#define LCD_RETRY_BACKOFF_MS 500
-#define LCD_COLS            16
-#define LCD_ROWS            2
-
-static char prev_rows[LCD_ROWS][LCD_COLS + 1] = { "", "" };
-static char desired_rows[LCD_ROWS][LCD_COLS + 1] = { "                ", "                " };
-static uint8_t next_row;
+static LCD1602Device application_display;
+static bool display_configured;
 static uint8_t manual_notice;
 static uint32_t manual_notice_until;
-static uint8_t lcd_i2c_backoff = 0;
-static uint32_t lcd_backoff_until_ms = 0;
-
-static HAL_StatusTypeDef lcd_i2c_write_4(uint8_t *data_t) {
-    /* HAL's initial BUSY wait is fixed at 25 ms, independent of Timeout. */
-    if (__HAL_I2C_GET_FLAG(&hi2c1, I2C_FLAG_BUSY)) return HAL_BUSY;
-    return HAL_I2C_Master_Transmit(&hi2c1, (SLAVE_ADDRESS_LCD << 1), data_t, 4, LCD_I2C_TIMEOUT_MS);
+static void ensure_display(void) {
+    if(!display_configured) {
+        display_configured=LCD1602_Configure(&application_display,STM32_AppI2CBus(),STM32_Clock(),0x21,2,500);
+        if(!display_configured)Error_Handler();
+    }
 }
-
-static HAL_StatusTypeDef lcd_send_cmd(char cmd) {
-    char data_u = (cmd & 0xf0);
-    char data_l = (((uint8_t)cmd << 4) & 0xf0);
-    uint8_t data_t[4];
-    data_t[0] = data_u | 0x0C;  // en=1, rs=0
-    data_t[1] = data_u | 0x08;  // en=0, rs=0
-    data_t[2] = data_l | 0x0C;  // en=1, rs=0
-    data_t[3] = data_l | 0x08;  // en=0, rs=0
-    return lcd_i2c_write_4(data_t);
+static uint32_t lcd_now(void) { Clock clock=STM32_Clock();return clock.now_ms(clock.context); }
+static void lcd_write_row_padded(uint8_t row,const char *text) { ensure_display();(void)LCD1602_SetRow(&application_display,row,text); }
+void LCD_Service(void) { ensure_display();(void)LCD1602_Service(&application_display); }
+void lcd_init(void) { ensure_display();(void)LCD1602_Initialize(&application_display,STM32_InitDelay()); }
+void lcd_clear(void) { ensure_display();(void)LCD1602_Clear(&application_display,STM32_InitDelay()); }
+void lcd_put_cur(int row,int col) {
+    if(row<0 || row>=2 || col<0 || col>=16)return;
+    ensure_display();(void)LCD1602_Cursor(&application_display,(uint8_t)row,(uint8_t)col);
 }
-
-static HAL_StatusTypeDef lcd_send_data(char data) {
-    char data_u = (data & 0xf0);
-    char data_l = (((uint8_t)data << 4) & 0xf0);
-    uint8_t data_t[4];
-    data_t[0] = data_u | 0x0D;  // en=1, rs=1
-    data_t[1] = data_u | 0x09;  // en=0, rs=1
-    data_t[2] = data_l | 0x0D;  // en=1, rs=1
-    data_t[3] = data_l | 0x09;  // en=0, rs=1
-    return lcd_i2c_write_4(data_t);
-}
+void lcd_send_string(char *text) { ensure_display();(void)LCD1602_WriteString(&application_display,text); }
 
 static int clamp_int(int val, int min_val, int max_val) {
     if (val < min_val) return min_val;
     if (val > max_val) return max_val;
     return val;
-}
-
-static void lcd_write_row_padded(uint8_t row, const char *text) {
-    if (row >= LCD_ROWS || text == NULL) {
-        return;
-    }
-
-    char padded[LCD_COLS + 1];
-    uint8_t i = 0;
-    while (i < LCD_COLS && text[i] != '\0') {
-        padded[i] = text[i];
-        i++;
-    }
-    while (i < LCD_COLS) {
-        padded[i++] = ' ';
-    }
-    padded[LCD_COLS] = '\0';
-
-    memcpy(desired_rows[row], padded, sizeof(padded));
-}
-
-void LCD_Service(void) {
-    uint32_t now = HAL_GetTick();
-    if (lcd_i2c_backoff && (int32_t)(now - lcd_backoff_until_ms) < 0) return;
-    /* At most one cursor command and one character per application iteration.
-     * Alternate rows so a frequently changing row cannot starve the other. */
-    for (uint8_t n = 0; n < LCD_ROWS; n++) {
-        uint8_t row = next_row;
-        next_row = (uint8_t)(1U - next_row);
-        for (uint8_t col = 0; col < LCD_COLS; col++) {
-            if (desired_rows[row][col] == prev_rows[row][col]) continue;
-            if (lcd_send_cmd((char)((row ? 0xC0 : 0x80) + col)) != HAL_OK ||
-                lcd_send_data(desired_rows[row][col]) != HAL_OK) {
-                lcd_i2c_backoff = 1;
-                lcd_backoff_until_ms = HAL_GetTick() + LCD_RETRY_BACKOFF_MS;
-                return;
-            }
-            prev_rows[row][col] = desired_rows[row][col];
-            lcd_i2c_backoff = 0;
-            return;
-        }
-    }
-}
-
-void lcd_clear(void) {
-    lcd_send_cmd(0x01);
-    HAL_Delay(2);
-    memset(prev_rows, 0, sizeof(prev_rows));
-}
-
-void lcd_put_cur(int row, int col) {
-    if (row < 0 || row >= LCD_ROWS || col < 0 || col >= LCD_COLS) {
-        return;
-    }
-    uint8_t addr = (row == 0) ? (uint8_t)(0x80 | col) : (uint8_t)(0xC0 | col);
-    lcd_send_cmd((char)addr);
-}
-
-void lcd_init(void) {
-    HAL_Delay(50);
-    lcd_send_cmd(0x30); HAL_Delay(5);
-    lcd_send_cmd(0x30); HAL_Delay(1);
-    lcd_send_cmd(0x30); HAL_Delay(10);
-    lcd_send_cmd(0x20); HAL_Delay(10);
-
-    lcd_send_cmd(0x28); HAL_Delay(1);
-    lcd_send_cmd(0x08); HAL_Delay(1);
-    lcd_send_cmd(0x01); HAL_Delay(2);
-    lcd_send_cmd(0x06); HAL_Delay(1);
-    lcd_send_cmd(0x0C); HAL_Delay(1);
-
-    memset(prev_rows, 0, sizeof(prev_rows));
-}
-
-void lcd_send_string(char *str) {
-    if (str == NULL) {
-        return;
-    }
-    for (uint8_t i = 0; i < LCD_COLS && str[i] != '\0'; i++) {
-        if (lcd_send_data(str[i]) != HAL_OK) {
-            break;
-        }
-    }
 }
 
 void LCD_Update_Traffic_Info(uint8_t mode, int time1, int time2) {
@@ -215,7 +102,7 @@ void LCD_Show_Tuning_Error(const char *reason, uint8_t remaining_sec) {
 
 void LCD_Show_Tuning_Manual(void) {
     manual_notice = 1;
-    manual_notice_until = HAL_GetTick() + 1000U;
+    manual_notice_until = lcd_now() + 1000U;
     lcd_write_row_padded(1, "EDIT:DRAFTS KEPT");
 }
 
@@ -238,7 +125,7 @@ void LCD_Show_Tuning_Saved(uint8_t r, uint8_t g, uint8_t a) {
 
 void LCD_Update_Environment(void) {
     if (manual_notice) {
-        if ((int32_t)(HAL_GetTick() - manual_notice_until) < 0) return;
+        if ((int32_t)(lcd_now() - manual_notice_until) < 0) return;
         manual_notice = 0;
     }
     char row1[24];

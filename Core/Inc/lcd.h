@@ -8,7 +8,7 @@
 #ifndef INC_LCD_H_
 #define INC_LCD_H_
 
-#include "main.h"
+#include <stdint.h>
 
 void lcd_init(void);
 void LCD_Service(void);

@@ -48,6 +48,7 @@
 									<listOptionValue builtIn="false" value="../Libraries/FSM/Inc"/>
 									<listOptionValue builtIn="false" value="../Libraries/DeviceIO/Inc"/>
 									<listOptionValue builtIn="false" value="../Libraries/DHT20/Inc"/>
+									<listOptionValue builtIn="false" value="../Libraries/LCD1602/Inc"/>
 									<listOptionValue builtIn="false" value="../Libraries/DigitalInput/Inc"/>
 									<listOptionValue builtIn="false" value="../Drivers/STM32F1xx_HAL_Driver/Inc"/>
 									<listOptionValue builtIn="false" value="../Drivers/STM32F1xx_HAL_Driver/Inc/Legacy"/>
@@ -86,6 +87,7 @@
 						<entry flags="VALUE_WORKSPACE_PATH|RESOLVED" kind="sourcePath" name="Libraries/Button/Src"/>
 						<entry flags="VALUE_WORKSPACE_PATH|RESOLVED" kind="sourcePath" name="Libraries/FSM/Src"/>
 						<entry flags="VALUE_WORKSPACE_PATH|RESOLVED" kind="sourcePath" name="Libraries/DHT20/Src"/>
+						<entry flags="VALUE_WORKSPACE_PATH|RESOLVED" kind="sourcePath" name="Libraries/LCD1602/Src"/>
 					</sourceEntries>
 				</configuration>
 			</storageModule>
@@ -133,6 +135,7 @@
 									<listOptionValue builtIn="false" value="../Libraries/FSM/Inc"/>
 									<listOptionValue builtIn="false" value="../Libraries/DeviceIO/Inc"/>
 									<listOptionValue builtIn="false" value="../Libraries/DHT20/Inc"/>
+									<listOptionValue builtIn="false" value="../Libraries/LCD1602/Inc"/>
 									<listOptionValue builtIn="false" value="../Libraries/DigitalInput/Inc"/>
 									<listOptionValue builtIn="false" value="../Drivers/STM32F1xx_HAL_Driver/Inc"/>
 									<listOptionValue builtIn="false" value="../Drivers/STM32F1xx_HAL_Driver/Inc/Legacy"/>
@@ -171,6 +174,7 @@
 						<entry flags="VALUE_WORKSPACE_PATH|RESOLVED" kind="sourcePath" name="Libraries/Button/Src"/>
 						<entry flags="VALUE_WORKSPACE_PATH|RESOLVED" kind="sourcePath" name="Libraries/FSM/Src"/>
 						<entry flags="VALUE_WORKSPACE_PATH|RESOLVED" kind="sourcePath" name="Libraries/DHT20/Src"/>
+						<entry flags="VALUE_WORKSPACE_PATH|RESOLVED" kind="sourcePath" name="Libraries/LCD1602/Src"/>
 					</sourceEntries>
 				</configuration>
 			</storageModule>

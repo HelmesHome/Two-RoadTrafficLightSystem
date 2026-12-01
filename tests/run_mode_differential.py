@@ -86,6 +86,8 @@ for label,source_root,m4 in [('m3',base,False),('m4',root,True)]:
  if m4:includes+=['Libraries/FSM/Inc'];sources+=['Libraries/FSM/Src/reusable_fsm.c']
  if (source_root/'Libraries/DHT20/Src/reusable_dht20.c').exists():
   includes+=['Libraries/DeviceIO/Inc','Libraries/DHT20/Inc'];sources+=['Libraries/DHT20/Src/reusable_dht20.c','Core/Src/device_io_stm32.c']
+ if (source_root/'Libraries/LCD1602/Src/reusable_lcd1602.c').exists():
+  includes+=['Libraries/LCD1602/Inc'];sources+=['Libraries/LCD1602/Src/reusable_lcd1602.c']
  cmd=[args.cc,'-std=c11','-Wall','-Wextra','-Werror','-Wno-misleading-indentation']
  if m4:cmd+=['-DTRACE_M4']
  for inc in includes:cmd+=['-I'+str(source_root/inc)]

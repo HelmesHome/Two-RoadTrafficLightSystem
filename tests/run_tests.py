@@ -14,7 +14,7 @@ for source, name in [('tests/test_sw_timer.c','test_sw_timer'),
  subprocess.run([str(out/(name+'.exe'))],cwd=root,check=True)
 subprocess.run([args.cc,'-std=c11','-Wall','-Wextra','-Werror','-Itests/mocks','-ICore/Inc',library_inc,'tests/test_timer_adapter.c','Core/Src/software_timer.c',library_src,'-o',str(out/'test_timer_adapter.exe')],cwd=root,check=True)
 subprocess.run([str(out/'test_timer_adapter.exe')],cwd=root,check=True)
-subprocess.run([args.cc,'-std=c11','-Wall','-Wextra','-Werror','-Wno-misleading-indentation','-g','-Itests/mocks','-ICore/Inc',library_inc,'tests/test_system.c',library_src,'-ILibraries/Scheduler/Inc','Libraries/Scheduler/Src/reusable_scheduler.c','Core/Src/scheduler_platform.c','-ILibraries/Button/Inc','-ILibraries/DigitalInput/Inc','Libraries/Button/Src/reusable_button.c','Core/Src/digital_input_stm32.c','-ILibraries/FSM/Inc','Libraries/FSM/Src/reusable_fsm.c','-ILibraries/DeviceIO/Inc','-ILibraries/DHT20/Inc','Libraries/DHT20/Src/reusable_dht20.c','Core/Src/device_io_stm32.c','-o',str(out/'test_system.exe')],cwd=root,check=True)
+subprocess.run([args.cc,'-std=c11','-Wall','-Wextra','-Werror','-Wno-misleading-indentation','-g','-Itests/mocks','-ICore/Inc',library_inc,'tests/test_system.c',library_src,'-ILibraries/Scheduler/Inc','Libraries/Scheduler/Src/reusable_scheduler.c','Core/Src/scheduler_platform.c','-ILibraries/Button/Inc','-ILibraries/DigitalInput/Inc','Libraries/Button/Src/reusable_button.c','Core/Src/digital_input_stm32.c','-ILibraries/FSM/Inc','Libraries/FSM/Src/reusable_fsm.c','-ILibraries/DeviceIO/Inc','-ILibraries/DHT20/Inc','Libraries/DHT20/Src/reusable_dht20.c','Core/Src/device_io_stm32.c','-ILibraries/LCD1602/Inc','Libraries/LCD1602/Src/reusable_lcd1602.c','-o',str(out/'test_system.exe')],cwd=root,check=True)
 subprocess.run([str(out/'test_system.exe')],cwd=root,check=True)
 # Scheduler executables intentionally have no platform or mock include paths.
 scheduler_checks=['-fsanitize=address,undefined','-fno-omit-frame-pointer','-g'] if args.sanitize else []
@@ -46,6 +46,8 @@ assert rejected.returncode != 0 and 'lvalue' in rejected.stderr
 print('Read-only mode projection compile rejection: PASS')
 subprocess.run([args.cc,'-std=c99','-pedantic','-Wall','-Wextra','-Werror','-Wno-misleading-indentation','-ILibraries/DeviceIO/Inc','-ILibraries/DHT20/Inc','-Itests','tests/test_reusable_dht20.c','Libraries/DHT20/Src/reusable_dht20.c','-o',str(out/'test_reusable_dht20.exe')],cwd=root,check=True)
 subprocess.run([str(out/'test_reusable_dht20.exe')],cwd=root,check=True)
+subprocess.run([args.cc,'-std=c99','-pedantic','-Wall','-Wextra','-Werror','-ILibraries/DeviceIO/Inc','-ILibraries/LCD1602/Inc','-Itests','tests/test_reusable_lcd1602.c','Libraries/LCD1602/Src/reusable_lcd1602.c','-o',str(out/'test_reusable_lcd1602.exe')],cwd=root,check=True)
+subprocess.run([str(out/'test_reusable_lcd1602.exe')],cwd=root,check=True)
 subprocess.run([args.cc,'-std=c11','-Wall','-Wextra','-Werror','-Itests/mocks','-ICore/Inc','-ILibraries/DeviceIO/Inc','tests/test_device_io_stm32.c','Core/Src/device_io_stm32.c','-o',str(out/'test_device_io.exe')],cwd=root,check=True)
 subprocess.run([str(out/'test_device_io.exe')],cwd=root,check=True)
 s=(root/'Core/Src/main.c').read_text()
@@ -71,6 +73,8 @@ for config in ET.parse(root/'.cproject').getroot().findall('.//cconfiguration'):
  assert '../Libraries/DeviceIO/Inc' in includes
  assert '../Libraries/DHT20/Inc' in includes
  assert 'Libraries/DHT20/Src' in entries
+ assert '../Libraries/LCD1602/Inc' in includes
+ assert 'Libraries/LCD1602/Src' in entries
  assert '../Libraries/Button/Inc' in includes
  assert '../Libraries/DigitalInput/Inc' in includes
  assert not any(entry and 'examples' in entry for entry in entries)

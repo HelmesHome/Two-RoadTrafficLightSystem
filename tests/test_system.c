@@ -78,6 +78,9 @@ void fsm_night_run(void) { night_updates++;fsm_night_run_impl(); }
 #include "../Core/Src/global.c"
 #include "../Core/Src/dht20.c"
 #include "../Core/Src/uart_log.c"
+#define desired_rows application_display.desired
+#define prev_rows application_display.confirmed
+#define lcd_i2c_backoff application_display.backoff
 #define measurement_pending application_sensor.pending
 #define dht20_calc_crc8 DHT20_CRC8
 /* Test-only fixture: set up an independent mode-engine lifetime. It replaces
@@ -238,7 +241,7 @@ static void peripheral_tests(void) {
     Task_DHT20_Trigger();assert(!measurement_pending && DHT20_Data.error_count==1);
     reset_sch();Task_DHT20_Trigger();ticks(10);SCH_Dispatch_Tasks();assert(DHT20_Data.valid && !DHT20_Data.error_count);
     sensor_frame[0]|=0x80;Task_DHT20_Trigger();ticks(10);SCH_Dispatch_Tasks();assert(DHT20_Data.error_count==1);sensor_frame[0]&=0x7F;
-    memset(prev_rows,0,sizeof prev_rows);lcd_i2c_backoff=0;bus_fail=1;now_ms=0;unsigned before=tx_calls;LCD_Service();assert(tx_calls==before+1);
+    LCD1602_InvalidateCache(&application_display);lcd_i2c_backoff=0;bus_fail=1;now_ms=0;unsigned before=tx_calls;LCD_Service();assert(tx_calls==before+1);
     before=tx_calls;now_ms=499;LCD_Service();assert(tx_calls==before);now_ms=500;bus_fail=0;LCD_Service();assert(tx_calls==before+2);
     LCD_Show_Tuning_Recovery("ERROR",10,0);assert(strncmp(desired_rows[1],"REV:10s",7)==0);
     fixture_mode(5,false);tune_substate=TUNE_STATE_ERROR_WAIT;timer_set_ms(TIMER_ERROR_WAIT,10000);
