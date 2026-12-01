@@ -2,7 +2,7 @@
 
 ## Baseline, Git and scope
 
-Actual baseline: **`4a93541f37951ce05d6fea56a636fe8bcf6b44ba`**, the M1–M3 snapshot on `refactor/framework-development` / Draft PR #4. Its tree matches the committed M3 snapshot `1119c13`. The older requirement reference to main at `1119c13` was stale: main now intentionally retains the PR #1 submission after restoration PR #3. M4 work uses dedicated **`refactor/framework-m4`**, created without tracking main. No main merge, reset, force-push or submission tag is part of M4.
+Actual baseline: **`4a93541f37951ce05d6fea56a636fe8bcf6b44ba`**, the M1–M3 snapshot on `refactor/framework-development` / Draft PR #4. Its tree matches the committed M3 snapshot `1119c13`. The older requirement reference to main at `1119c13` was stale: main now intentionally retains the PR #1 submission after restoration PR #3. M4 was initially implemented on **`refactor/framework-m4`**, created without tracking main, then consolidated into **`refactor/framework-development`** at the user's request. Framework milestones continue on this one branch and Draft PR #4; the additional M4 PR #5 is closed. No main merge, reset, force-push or submission tag is part of M4.
 
 The initial working tree was clean. Before source edits, all M1–M3 tests/examples, Scheduler model test, Button differential test and full ARM build were rerun successfully. Recorded M3 section sizes below were reproduced exactly. Baseline source/ELF/log snapshots remain in ignored `build/m4-baseline/`; no build artifacts belong in the source change. Subsequent commit/PR metadata is reported with delivery; this document records the reproducible baseline and implementation evidence without embedding a self-referential final commit hash.
 
