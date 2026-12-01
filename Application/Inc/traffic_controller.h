@@ -47,7 +47,7 @@ typedef struct {
     bool initialized,started,faulted,updating;
 } TrafficController;
 #define TRAFFIC_CONTROLLER_INITIALIZER {0}
-typedef enum { TC_OK=0,TC_INVALID,TC_ALREADY_INITIALIZED,TC_NOT_INITIALIZED,TC_ALREADY_STARTED,TC_TASK_FAILURE,TC_FAULT } TrafficControllerResult;
+typedef enum { TC_OK=0,TC_INVALID,TC_ALREADY_INITIALIZED,TC_NOT_INITIALIZED,TC_ALREADY_STARTED,TC_TASK_FAILURE,TC_FAULT,TC_BUSY } TrafficControllerResult;
 /* Supply valid dependencies after board init. Defaults encode the existing
  * 10ms application contract; Scheduler tick must also be 10ms. No I/O here. */
 TrafficControllerConfig TrafficController_DefaultConfig(void);
@@ -61,7 +61,11 @@ TrafficControllerResult TrafficController_Init(TrafficController *self,const Tra
  * failure removes registered tasks, commands all-red and permits Start retry.
  * Heartbeat is board-owned and registered by the composition root separately. */
 TrafficControllerResult TrafficController_Start(TrafficController *self);
-void TrafficController_Stop(TrafficController *self);
+/* Start/Stop require a quiescent foreground boundary: not inside any controller
+ * operation, dependency callback or Scheduler dispatch. Busy returns TC_BUSY
+ * without changing registrations/output. Stop cancels scheduling, not phase time;
+ * Start reasserts current mode/blink output without entry or timer restart. */
+TrafficControllerResult TrafficController_Stop(TrafficController *self);
 TrafficControllerResult TrafficController_Update(TrafficController *self);
 uint8_t TrafficController_GetMode(const TrafficController *self);
 const TrafficTiming *TrafficController_GetTiming(const TrafficController *self);

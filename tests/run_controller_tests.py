@@ -9,3 +9,7 @@ sources=sorted(root.glob('Application/Src/*.c'))+sorted(root.glob('Libraries/*/S
 exe=root/'build/host/test_traffic_controller.exe';exe.parent.mkdir(parents=True,exist_ok=True)
 subprocess.run([cc,'-std=c99','-pedantic','-Wall','-Wextra','-Werror',*['-I'+i for i in incs],'tests/test_traffic_controller.c',*map(str,sources),'-o',str(exe)],cwd=root,check=True)
 subprocess.run([str(exe)],cwd=root,check=True)
+
+exe=root/'build/host/test_controller_lifecycle.exe'
+subprocess.run([cc,'-std=c99','-pedantic','-Wall','-Wextra','-Werror',*['-I'+i for i in incs],'tests/test_controller_lifecycle.c',*map(str,sources),'-o',str(exe)],cwd=root,check=True)
+subprocess.run([str(exe)],cwd=root,check=True)

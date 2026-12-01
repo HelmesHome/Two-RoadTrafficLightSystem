@@ -104,34 +104,60 @@ TrafficControllerResult TrafficController_Update(TrafficController *self) {
     self->updating=false;return self->faulted?TC_FAULT:TC_OK;
 }
 void TrafficController_Task(void *context) { (void)TrafficController_Update(context); }
+static bool lifecycle_busy(const TrafficController *self) {
+    return self->updating || self->mode_fsm.updating || self->mode_fsm.transitioning || self->scheduler->dispatching;
+}
+static void resume_outputs(TrafficController *self) {
+    uint8_t mode=TrafficController_GetMode(self);
+    Traffic_Pair_State pair=TL_PAIR_ALL_RED;
+    if(mode==1 || mode==2) {
+        unsigned phase=mode==1?(unsigned)self->automatic.state:(unsigned)self->manual.state;
+        static const Traffic_Pair_State phases[]={TL_PAIR_ALL_RED,TL_PAIR_RED_GREEN,TL_PAIR_RED_AMBER,TL_PAIR_GREEN_RED,TL_PAIR_AMBER_RED};
+        if(phase>=1 && phase<=4)pair=phases[phase];
+    } else if(mode>=3 && mode<=5 && self->tuning.substate!=TUNE_STATE_ERROR_WAIT) {
+        if(mode==3)pair=self->tuning.led_toggle?TL_PAIR_ALL_RED:TL_PAIR_OFF;
+        else if(mode==4)pair=self->tuning.led_toggle?TL_PAIR_ALL_AMBER:TL_PAIR_OFF;
+        else pair=self->tuning.led_toggle?TL_PAIR_TUNE_GREEN_ON:TL_PAIR_TUNE_GREEN_OFF;
+    } else if(mode==6 && self->night.submode==NIGHT_SUB_BLINK_AMBER) {
+        pair=self->night.blink_on?TL_PAIR_ALL_AMBER:TL_PAIR_OFF;
+    }
+    tc_set_pair(self,pair);
+}
 TrafficControllerResult TrafficController_Start(TrafficController *self) {
     if(!self || !self->initialized)return TC_NOT_INITIALIZED;
     if(self->faulted)return TC_FAULT;
+    if(lifecycle_busy(self))return TC_BUSY;
     if(self->started)return TC_ALREADY_STARTED;
+    self->updating=true;
     self->app_task=Scheduler_AddTask(self->scheduler,TrafficController_Task,self,0,1);
     if(self->app_task)self->trigger_task=Scheduler_AddTask(self->scheduler,TrafficController_SensorTrigger,self,5,400);
     if(!self->app_task || !self->trigger_task) {
         if(self->app_task)(void)Scheduler_DeleteTask(self->scheduler,self->app_task);
         self->app_task=self->trigger_task=0;tc_set_pair(self,TL_PAIR_ALL_RED);
-        uart_log("[SCH] Essential app registration failed\r\n");return TC_TASK_FAILURE;
+        uart_log("[SCH] Essential app registration failed\r\n");
+        self->updating=false;return self->faulted?TC_FAULT:TC_TASK_FAILURE;
     }
-    self->started=true;return TC_OK;
+    self->started=true;resume_outputs(self);self->updating=false;
+    if(self->faulted) { (void)TrafficController_Stop(self);return TC_FAULT; }
+    return TC_OK;
 }
-void TrafficController_Stop(TrafficController *self) {
-    if(!self || !self->initialized)return;
+TrafficControllerResult TrafficController_Stop(TrafficController *self) {
+    if(!self || !self->initialized)return TC_NOT_INITIALIZED;
+    if(lifecycle_busy(self))return TC_BUSY;
+    self->updating=true;
     if(self->app_task)(void)Scheduler_DeleteTask(self->scheduler,self->app_task);
     if(self->trigger_task)(void)Scheduler_DeleteTask(self->scheduler,self->trigger_task);
     if(self->fetch_task)(void)Scheduler_DeleteTask(self->scheduler,self->fetch_task);
     self->app_task=self->trigger_task=self->fetch_task=0;self->started=false;
     DHT20_Cancel(&self->sensor);tc_set_pair(self,TL_PAIR_ALL_RED);
+    self->updating=false;return TC_OK;
 }
 static void report_sensor_error(TrafficController *self,const char *reason) {
     if(self->sensor.measurement.error_count==2)uart_log("[DHT20] Sensor stale (%s)\r\n",reason);
 }
-void TrafficController_SensorTrigger(void *context) {
-    TrafficController *self=context;
-    if(!self || !self->started || self->faulted)return;
+static void sensor_trigger(TrafficController *self) {
     DHT20Result result=DHT20_Trigger(&self->sensor);
+    if(self->faulted) { DHT20_Cancel(&self->sensor);return; }
     if(result==DHT20_ALREADY_PENDING)return;
     if(result!=DHT20_OK) { report_sensor_error(self,result==DHT20_BUS_BUSY?"bus busy":"I2C TX fail");return; }
     self->fetch_task=Scheduler_AddTask(self->scheduler,TrafficController_SensorFetch,self,10,0);
@@ -140,9 +166,7 @@ void TrafficController_SensorTrigger(void *context) {
         report_sensor_error(self,"fetch registration failed");uart_log("[DHT20] Fetch registration failed\r\n");
     }
 }
-void TrafficController_SensorFetch(void *context) {
-    TrafficController *self=context;
-    if(!self || !self->started || self->faulted)return;
+static void sensor_fetch(TrafficController *self) {
     self->fetch_task=0;DHT20Result result=DHT20_Fetch(&self->sensor);
     if(result==DHT20_NO_PENDING)return;
     if(result!=DHT20_OK) {
@@ -154,3 +178,13 @@ void TrafficController_SensorFetch(void *context) {
     int32_t h10=(int32_t)(data->Humidity*10.0f+0.5f),absolute=t10<0?-t10:t10;
     uart_log("[DHT20] T=%s%ld.%ldC H=%ld.%ld%%\r\n",t10<0?"-":"",(long)(absolute/10),(long)(absolute%10),(long)(h10/10),(long)(h10%10));
 }
+
+static void sensor_callback(TrafficController *self,bool fetch) {
+    if(!self || !self->started || self->faulted)return;
+    if(self->updating || self->mode_fsm.updating || self->mode_fsm.transitioning) { tc_fail(self);return; }
+    self->updating=true;
+    if(fetch)sensor_fetch(self);else sensor_trigger(self);
+    self->updating=false;
+}
+void TrafficController_SensorTrigger(void *context) { sensor_callback(context,false); }
+void TrafficController_SensorFetch(void *context) { sensor_callback(context,true); }

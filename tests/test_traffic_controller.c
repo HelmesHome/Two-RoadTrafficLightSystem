@@ -134,7 +134,8 @@ int main(void) {
     assert(TrafficController_Init(&one,&ca)==TC_OK && one.sensor_init_result==DHT20_IO_ERROR && one.display_init_result==IO_ERROR);
     a.bus.tx_result=IO_OK;assert(TrafficController_Update(&one)==TC_OK && a.first==3 && a.second==2);
     one.updating=true;assert(TrafficController_Update(&one)==TC_FAULT && one.faulted && a.first==3 && a.second==3);
-    TrafficController_Stop(&one);
+    assert(TrafficController_Stop(&one)==TC_BUSY);one.updating=false; /* End synthetic busy fault injection. */
+    assert(TrafficController_Stop(&one)==TC_OK);
     for(unsigned nested=0;nested<2;nested++) {
         one=(TrafficController)TRAFFIC_CONTROLLER_INITIALIZER;ca=config(&a,&sa,tasks_a,10);
         assert(TrafficController_Init(&one,&ca)==TC_OK);
