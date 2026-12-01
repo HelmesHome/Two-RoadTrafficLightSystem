@@ -53,7 +53,7 @@ typedef enum { TC_OK=0,TC_INVALID,TC_ALREADY_INITIALIZED,TC_NOT_INITIALIZED,TC_A
 TrafficControllerConfig TrafficController_DefaultConfig(void);
 /* Zero-initialize self first. Copy interfaces, borrow their contexts/Scheduler.
  * Self must stay at the same address until all its tasks are removed. Init once;
- * no callback/ISR may execute during Init. Recoverable sensor/display failures
+ * no scheduler callback/tick ISR may execute during Init; recursive Init is rejected. Recoverable sensor/display failures
  * are recorded without rejecting traffic control. Invalid config changes no self.
  * No HAL types, heap allocation or assumption of non-returning Error_Handler. */
 TrafficControllerResult TrafficController_Init(TrafficController *self,const TrafficControllerConfig *config);

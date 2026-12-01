@@ -30,6 +30,15 @@ static TrafficControllerConfig config(Board *b,Scheduler *s,SchedulerTask *slots
     for(unsigned i=0;i<4;i++) { b->levels[i]=true;c.inputs[i]=(DigitalInput){&b->levels[i],input_level}; }
     return c;
 }
+typedef struct { TrafficController *self;TrafficControllerConfig *config;I2CBus underlying;bool attempted; } InitProbe;
+static IOResult init_probe_write(void *context,uint8_t address,const uint8_t *data,uint16_t length,uint32_t timeout) {
+    InitProbe *probe=context;
+    if(!probe->attempted) { probe->attempted=true;assert(TrafficController_Init(probe->self,probe->config)==TC_ALREADY_INITIALIZED); }
+    return probe->underlying.write(probe->underlying.context,address,data,length,timeout);
+}
+static IOResult init_probe_read(void *context,uint8_t address,uint8_t *data,uint16_t length,uint32_t timeout) {
+    InitProbe *probe=context;return probe->underlying.read(probe->underlying.context,address,data,length,timeout);
+}
 static void ticks(Board *b,Scheduler *s,unsigned count) {
     while(count--) { b->bus.now+=10;Scheduler_UpdateISR(s);assert(Scheduler_Dispatch(s)==SCHEDULER_OK); }
 }
@@ -137,6 +146,10 @@ int main(void) {
     }
     one=(TrafficController)TRAFFIC_CONTROLLER_INITIALIZER;ca=config(&a,&sa,tasks_a,10);
     assert(TrafficController_Init(&one,&ca)==TC_OK);
+    TrafficController_Stop(&one);
+    one=(TrafficController)TRAFFIC_CONTROLLER_INITIALIZER;ca=config(&a,&sa,tasks_a,10);
+    InitProbe probe={&one,&ca,ca.bus,false};ca.bus=(I2CBus){&probe,init_probe_write,init_probe_read};
+    assert(TrafficController_Init(&one,&ca)==TC_OK && probe.attempted && a.outputs==2 && !one.updating);
     const FSMState unknown={0};one.mode_fsm.current=&unknown; /* Fault injection only. */
     unsigned before_recovery=a.outputs;a.bus.now+=20000;
     assert(TrafficController_Update(&one)==TC_OK && TrafficController_GetMode(&one)==1);

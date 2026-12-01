@@ -56,6 +56,7 @@ TrafficControllerResult TrafficController_Init(TrafficController *self,const Tra
     /* Validation above covers every native Configure/Init precondition. No
      * large temporary controller copy, and no I/O before validation succeeds. */
     memset(self,0,sizeof *self);
+    self->updating=true; /* Lifecycle busy: reject Init from dependency callbacks. */
     self->clock=config->clock;self->scheduler=config->scheduler;self->timing=config->timing;
     self->manual.state=MAN_RED_GREEN;self->night.blink_on=1;
     self->tuning.draft_red=config->timing.red;self->tuning.draft_green=config->timing.green;
@@ -80,6 +81,7 @@ TrafficControllerResult TrafficController_Init(TrafficController *self,const Tra
     else if((self->sensor.startup_status&0x18)!=0x18)uart_log("[DHT20] Calibration reset done (status=0x%02X)\r\n",self->sensor.startup_status);
     else uart_log("[DHT20] Ready (status=0x%02X)\r\n",self->sensor.startup_status);
     tc_modes_init(self);tc_present_update_environment(self);
+    self->updating=false;
     if(self->faulted) { tc_fail(self);return TC_FAULT; }
     self->initialized=true;return TC_OK;
 }
