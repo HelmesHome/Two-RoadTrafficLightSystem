@@ -44,6 +44,11 @@ probe.write_text('#include "global.h"\nvoid forbidden(void) { system_mode = 2; }
 rejected=subprocess.run([args.cc,'-std=c11','-fsyntax-only','-Itests/mocks','-ICore/Inc',str(probe)],cwd=root,text=True,capture_output=True)
 assert rejected.returncode != 0 and 'lvalue' in rejected.stderr
 print('Read-only mode projection compile rejection: PASS')
+probe=out/'sensor_view_must_be_read_only.c'
+probe.write_text('#include "dht20.h"\nvoid forbidden(void) { DHT20_Data.valid = 1; }\n')
+rejected=subprocess.run([args.cc,'-std=c11','-fsyntax-only','-Itests/mocks','-ICore/Inc','-ILibraries/DeviceIO/Inc','-ILibraries/DHT20/Inc',str(probe)],cwd=root,text=True,capture_output=True)
+assert rejected.returncode != 0 and 'read-only' in rejected.stderr
+print('Read-only sensor view compile rejection: PASS')
 subprocess.run([args.cc,'-std=c99','-pedantic','-Wall','-Wextra','-Werror','-Wno-misleading-indentation','-ILibraries/DeviceIO/Inc','-ILibraries/DHT20/Inc','-Itests','tests/test_reusable_dht20.c','Libraries/DHT20/Src/reusable_dht20.c','-o',str(out/'test_reusable_dht20.exe')],cwd=root,check=True)
 subprocess.run([str(out/'test_reusable_dht20.exe')],cwd=root,check=True)
 subprocess.run([args.cc,'-std=c99','-pedantic','-Wall','-Wextra','-Werror','-ILibraries/DeviceIO/Inc','-ILibraries/LCD1602/Inc','-Itests','tests/test_reusable_lcd1602.c','Libraries/LCD1602/Src/reusable_lcd1602.c','-o',str(out/'test_reusable_lcd1602.exe')],cwd=root,check=True)
@@ -55,6 +60,7 @@ subprocess.run([str(out/'test_device_io.exe')],cwd=root,check=True)
 subprocess.run([args.cc,'-std=c99','-pedantic','-Wall','-Wextra','-Werror','-ILibraries/DeviceIO/Inc','-ILibraries/DHT20/Inc','-ILibraries/LCD1602/Inc','Libraries/DeviceIO/examples/environment_display.c','Libraries/DHT20/Src/reusable_dht20.c','Libraries/LCD1602/Src/reusable_lcd1602.c','-o',str(out/'environment_display.exe')],cwd=root,check=True)
 subprocess.run([str(out/'environment_display.exe')],cwd=root,check=True)
 s=(root/'Core/Src/main.c').read_text()
+assert 'SCH_Add_Task(Task_DHT20_Trigger, 5, 400)' in s
 assert s.count('fsm_global_init();') == 1 and 'fsm_automatic_init(0);' not in s
 assert s.index('traffic_set_pair(TL_PAIR_ALL_RED);',s.index('static void MX_GPIO_Init(void)\n{')) < s.index('HAL_GPIO_Init(GPIOB')
 assert 'if (!((system_mode >= 3 && system_mode <= 5) && fsm_tuning_is_error_wait()))' in s

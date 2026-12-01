@@ -129,3 +129,9 @@ See the [architecture/dependency audit and migration plan](docs/m1-architecture-
 [`Libraries/FSM`](Libraries/FSM/README.md) provides caller-owned lifecycle dispatch with immutable descriptors, explicit reentry and per-instance recursion guards. The six top-level application modes now use it; internal phases/substates remain enum-based. `system_mode` is a read-only projection of the authoritative descriptor. The application preserves the distinct global-versus-tuning same-invocation execution paths and tuning draft/recovery ownership.
 
 See [M4 verification](docs/m4-verification.md) for baseline audit, transition tests, M3 differential traces, memory comparison and remaining limitations. Main remains the stable submission baseline; M4 is developed separately. No physical hardware verification is claimed.
+
+## M5 reusable device libraries
+
+[DHT20, LCD1602, TrafficPair and DeviceIO](Libraries/DeviceIO/README.md) now separate portable instance-owned protocol/state from STM32 hardware access and application scheduling/presentation. Legacy APIs delegate through thin adapters; I2C1/pin mappings, six modes, sensor scheduling and paired single-write GPIO output remain in place. Logger/ByteSink abstraction is excluded from M5; the existing UART implementation is retained.
+
+`python tests/run_tests.py` includes portable fault/two-instance tests and the standalone environmental-display example. See [M5 scope](docs/m5-spec.md) and [verification/resource report](docs/m5-verification.md). Work continues in the same Draft PR #4 on `refactor/framework-development`; main remains the stable fallback. Hardware verification is pending. M6 composition has not started.
