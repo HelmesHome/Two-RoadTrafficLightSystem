@@ -118,6 +118,7 @@ int main(void)
   /* USER CODE BEGIN 2 */
   if(!Scheduler_Init(&runtime_scheduler,runtime_tasks,10,Scheduler_STM32Critical()))Error_Handler();
   TrafficControllerConfig config=TrafficController_DefaultConfig();
+  config.display_timeout_ms=10; /* Board-tested LCD transfer timeout. */
   config.clock=STM32_Clock();config.init_delay=STM32_InitDelay();
   config.bus=STM32_I2CBus(&board_i2c);config.output=STM32_TrafficOutput(&board_outputs);
   config.scheduler=&runtime_scheduler;

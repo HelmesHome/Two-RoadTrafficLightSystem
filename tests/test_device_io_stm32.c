@@ -22,7 +22,11 @@ int main(void) {
  assert(bus.write(bus.context,0x38,bytes,3,3)==IO_OK);
  assert(last_address==0x70 && last_length==3 && last_timeout==3);
  assert(bus.read(bus.context,0x21,bytes,7,2)==IO_OK && last_address==0x42 && last_timeout==2);
- unsigned before=transactions;mock_bus_busy=1;assert(bus.write(bus.context,0x38,bytes,3,3)==IO_BUSY && transactions==before);mock_bus_busy=0;
+ /* Transient BUSY from pending STOP must reach HAL's wait path. */
+ unsigned before=transactions;mock_bus_busy=1;
+ assert(bus.write(bus.context,0x21,bytes,4,10)==IO_OK && transactions==before+1);
+ assert(bus.read(bus.context,0x38,bytes,7,3)==IO_OK && transactions==before+2);
+ mock_bus_busy=0;
  result=HAL_BUSY;assert(bus.read(bus.context,0x38,bytes,7,3)==IO_BUSY);
  result=HAL_TIMEOUT;assert(bus.read(bus.context,0x38,bytes,7,3)==IO_TIMEOUT);
  result=HAL_ERROR;assert(bus.read(bus.context,0x38,bytes,7,3)==IO_ERROR);

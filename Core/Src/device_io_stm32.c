@@ -11,14 +11,16 @@ static IOResult status(HAL_StatusTypeDef result) {
 static IOResult stm32_i2c_write(void *context,uint8_t address,const uint8_t *data,uint16_t length,uint32_t timeout) {
     STM32I2CBus *bus=context;
     if(address>0x7F || !data || !length) return IO_INVALID;
-    if(__HAL_I2C_GET_FLAG(bus->handle,I2C_FLAG_BUSY)) return IO_BUSY;
+    /* A preceding STOP can still be pending. HAL owns the bounded BUSY wait;
+     * rejecting it here can starve the data write after an LCD cursor write. */
     /* HAL's legacy signature is mutable; blocking TX only reads the buffer. */
     return status(HAL_I2C_Master_Transmit(bus->handle,(uint16_t)address<<1,(uint8_t *)data,length,timeout));
 }
 static IOResult stm32_i2c_read(void *context,uint8_t address,uint8_t *data,uint16_t length,uint32_t timeout) {
     STM32I2CBus *bus=context;
     if(address>0x7F || !data || !length) return IO_INVALID;
-    if(__HAL_I2C_GET_FLAG(bus->handle,I2C_FLAG_BUSY)) return IO_BUSY;
+    /* A preceding STOP can still be pending. HAL owns the bounded BUSY wait;
+     * rejecting it here can starve the data write after an LCD cursor write. */
     return status(HAL_I2C_Master_Receive(bus->handle,(uint16_t)address<<1,data,length,timeout));
 }
 I2CBus STM32_I2CBus(STM32I2CBus *self) {

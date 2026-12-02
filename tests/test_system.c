@@ -23,10 +23,10 @@ static unsigned fatal_calls;
 void Error_Handler(void) { fatal_calls++; assert(expect_fatal && "Unexpected fatal error"); }
 GPIO_PinState HAL_GPIO_ReadPin(GPIO_TypeDef *p, uint16_t pin) { return (p->ODR & pin) ? GPIO_PIN_SET : GPIO_PIN_RESET; }
 HAL_StatusTypeDef HAL_I2C_Master_Transmit(I2C_HandleTypeDef *h, uint16_t a, uint8_t *b, uint16_t n, uint32_t t) {
-    (void)h;(void)a;(void)b;(void)n;(void)t; tx_calls++; return bus_fail ? HAL_ERROR : HAL_OK;
+    (void)h;(void)a;(void)b;(void)n;(void)t; if(mock_bus_busy)return HAL_BUSY; tx_calls++; return bus_fail ? HAL_ERROR : HAL_OK;
 }
 HAL_StatusTypeDef HAL_I2C_Master_Receive(I2C_HandleTypeDef *h, uint16_t a, uint8_t *b, uint16_t n, uint32_t t) {
-    (void)h;(void)a;(void)t; if(bus_fail) return HAL_ERROR; memcpy(b,sensor_frame,n); return HAL_OK;
+    (void)h;(void)a;(void)t; if(mock_bus_busy)return HAL_BUSY; if(bus_fail) return HAL_ERROR; memcpy(b,sensor_frame,n); return HAL_OK;
 }
 HAL_StatusTypeDef HAL_UART_Transmit(UART_HandleTypeDef *h, uint8_t *b, uint16_t n, uint32_t t) {
     (void)h;(void)b;(void)n;(void)t; return HAL_OK;

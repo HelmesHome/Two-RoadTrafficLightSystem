@@ -82,7 +82,7 @@ DHT20 trigger remains every 4 seconds, with one fetch after 10 scheduler ticks (
 
 LCD updates are cached and queued. `LCD1602_Service()` writes at most one dirty character (cursor plus data: two I2C transactions) per application invocation, alternating rows, with 500 ms retry backoff. A full two-row repaint needs up to 32 invocations, nominally 320 ms. Display changes may appear incrementally. Native immediate LCD APIs exist for explicit use; old singleton wrappers are test-only. Normal runtime uses queued row updates.
 
-The system still uses **blocking HAL I2C and UART**. Runtime I2C timeout arguments are 2 ms for LCD and 3 ms for DHT20; UART event logging retains a 10 ms timeout (95 bytes take about 8.25 ms at 115200). LCD and DHT20 check an already-BUSY bus before entering HAL. The bundled HAL has a fixed initial BUSY wait of 25 ms; a bus fault appearing after the precheck can still reach it. HAL timeouts are tick-based, with overhead, and are not exact execution bounds. Combined peripheral/logging work can exceed the nominal 10 ms application period. TIM2 continues accounting ticks while cooperative execution is delayed. Initialization-only `HAL_Delay()` calls remain in LCD/DHT20 setup before scheduling starts. A permanently stuck bus is not electrically recovered; a power-cycled LCD may require reset/reinitialization.
+The system still uses **blocking HAL I2C and UART**. Board I2C timeout arguments are 10 ms for LCD and 3 ms for DHT20; UART event logging retains a 10 ms timeout (95 bytes take about 8.25 ms at 115200). The STM32 adapter lets HAL wait for a pending STOP before both reads and writes. The bundled HAL has a fixed initial BUSY wait of 25 ms; a bus fault appearing after the precheck can still reach it. HAL timeouts are tick-based, with overhead, and are not exact execution bounds. Combined peripheral/logging work can exceed the nominal 10 ms application period. TIM2 continues accounting ticks while cooperative execution is delayed. Initialization-only `HAL_Delay()` calls remain in LCD/DHT20 setup before scheduling starts. A permanently stuck bus is not electrically recovered; a power-cycled LCD may require reset/reinitialization.
 
 ## Source layout
 
@@ -159,3 +159,25 @@ python tools/prepare_board_firmware.py --cc "<toolchain>/arm-none-eabi-gcc.exe" 
 The [integrated environment monitor](examples/environment_monitor/README.md) reuses timer, Scheduler, Button, FSM, DHT20 and LCD1602 without TrafficController/HAL/UART. [M7 verification](docs/m7-verification.md) records lifecycle fixes, full regressions, architecture/target audit and cumulative resources. [Physical test plan](docs/hardware-test-plan.md) identifies the exact framework/fallback ELF/BIN paths and SHA-256 checksums; [debugger guide](docs/debugger-guide.md) explains actual watch expressions and read-only mode interpretation. Framework: 50,868 B Flash estimate / 3,160 B allocated SRAM. Firmware and command/checksum manifests stay in ignored build directories.
 
 Administrative Start/Stop now require a quiescent foreground boundary and report TC_BUSY during callbacks/dispatch. Restart reapplies current output without resetting phases/timers; Stop is not a timed pause. Existing synchronous I2C/UART latency, explicit LCD recovery, caller lifetime/cadence/wrap and sensor conversion-wait assumptions remain. A visual or breakpoint-paused observation cannot establish precise timing/electrical atomicity. Logger stays outside the reusable framework.
+
+
+## LCD pending-STOP correction (2026-12-02)
+
+The bundled HAL requests STOP then returns without waiting for BUSY to clear.
+An immediate BUSY rejection could accept a cursor command but skip its data,
+then retry the cursor on every service call without painting the character.
+LCD transactions now reach HAL's bounded BUSY wait and use a 10 ms board transfer
+timeout. Queued one-character display service, traffic policy and pin mapping
+are preserved. A permanently stuck bus still returns a HAL error; this is not
+electrical bus recovery. The legacy HAL's initial BUSY wait can take 25 ms,
+independent of the transfer timeout, so hard real-time latency is not claimed.
+
+The portable display remains configurable; only the STM32 board composition
+overrides its timeout to 10 ms. Adapter regressions distinguish transient BUSY
+with successful HAL completion from genuine HAL_BUSY/HAL_TIMEOUT/HAL_ERROR.
+Legacy HAL mocks model genuine BUSY at the HAL boundary. Existing frozen image
+hashes document older candidates and do not describe this corrected source;
+rebuild a new candidate for further physical acceptance. The stable-driver fix
+was flashed and the user confirmed visible LCD countdown on the connected board.
+The framework correction has host/ARM validation; separate physical framework
+acceptance remains pending. PR #4 stays draft and is not merged into main.
