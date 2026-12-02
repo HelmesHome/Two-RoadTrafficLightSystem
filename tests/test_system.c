@@ -10,6 +10,7 @@ UART_HandleTypeDef huart2;
 static uint32_t now_ms, irq_mask;
 static unsigned tx_calls;
 static int bus_fail;
+static int simulate_stop_pending;
 int mock_bus_busy;
 static uint8_t sensor_frame[7];
 uint32_t HAL_GetTick(void) { return now_ms; }
@@ -20,7 +21,12 @@ void __set_PRIMASK(uint32_t mask) { irq_mask = mask; }
 void Error_Handler(void) { assert(!"Unexpected fatal error"); }
 GPIO_PinState HAL_GPIO_ReadPin(GPIO_TypeDef *p, uint16_t pin) { return (p->ODR & pin) ? GPIO_PIN_SET : GPIO_PIN_RESET; }
 HAL_StatusTypeDef HAL_I2C_Master_Transmit(I2C_HandleTypeDef *h, uint16_t a, uint8_t *b, uint16_t n, uint32_t t) {
-    (void)h;(void)a;(void)b;(void)n;(void)t; tx_calls++; return bus_fail ? HAL_ERROR : HAL_OK;
+    (void)h;(void)a;(void)b;(void)n;(void)t;
+    if(mock_bus_busy && !simulate_stop_pending)return HAL_BUSY;
+    if(simulate_stop_pending)mock_bus_busy=0; /* HAL waits for the previous STOP. */
+    tx_calls++;
+    if(simulate_stop_pending && !bus_fail)mock_bus_busy=1;
+    return bus_fail ? HAL_ERROR : HAL_OK;
 }
 HAL_StatusTypeDef HAL_I2C_Master_Receive(I2C_HandleTypeDef *h, uint16_t a, uint8_t *b, uint16_t n, uint32_t t) {
     (void)h;(void)a;(void)t; if(bus_fail) return HAL_ERROR; memcpy(b,sensor_frame,n); return HAL_OK;
@@ -205,4 +211,20 @@ static void peripheral_tests(void) {
     lcd_write_row_padded(0,"BUS BUSY");LCD_Service();assert(tx_calls==before && lcd_i2c_backoff);mock_bus_busy=0;
     puts("PER-01..07 PASS (mock I2C/UART; physical reconnection remains pending)");
 }
-int main(void) { scheduler_tests();traffic_tests();fsm_tests();peripheral_tests();puts("ALL HOST TESTS PASS");return 0; }
+
+static void lcd_stop_regression(void) {
+    bus_fail=0;mock_bus_busy=0;simulate_stop_pending=1;
+    lcd_i2c_backoff=0;next_row=0;
+    memset(prev_rows,0,sizeof prev_rows);
+    LCD_Update_Traffic_Info(1,5,3);
+    unsigned before=tx_calls;
+    LCD_Service();
+    assert(tx_calls-before==2 && prev_rows[0][0]=='A');
+    for(unsigned i=0;i<32;i++)LCD_Service();
+    assert(memcmp(prev_rows[0],desired_rows[0],16)==0);
+    assert(memcmp(prev_rows[1],desired_rows[1],16)==0);
+    simulate_stop_pending=0;mock_bus_busy=0;
+    puts("LCD pending-STOP full repaint regression PASS");
+}
+
+int main(void) { scheduler_tests();traffic_tests();fsm_tests();peripheral_tests();lcd_stop_regression();puts("ALL HOST TESTS PASS");return 0; }

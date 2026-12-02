@@ -14,7 +14,7 @@
 extern I2C_HandleTypeDef hi2c1;
 
 #define SLAVE_ADDRESS_LCD   (0x21)
-#define LCD_I2C_TIMEOUT_MS  2
+#define LCD_I2C_TIMEOUT_MS  10
 #define LCD_RETRY_BACKOFF_MS 500
 #define LCD_COLS            16
 #define LCD_ROWS            2
@@ -28,8 +28,8 @@ static uint8_t lcd_i2c_backoff = 0;
 static uint32_t lcd_backoff_until_ms = 0;
 
 static HAL_StatusTypeDef lcd_i2c_write_4(uint8_t *data_t) {
-    /* HAL's initial BUSY wait is fixed at 25 ms, independent of Timeout. */
-    if (__HAL_I2C_GET_FLAG(&hi2c1, I2C_FLAG_BUSY)) return HAL_BUSY;
+    /* HAL requests STOP before returning, so BUSY can briefly remain set.
+     * Let HAL wait for STOP instead of skipping the data after its cursor. */
     return HAL_I2C_Master_Transmit(&hi2c1, (SLAVE_ADDRESS_LCD << 1), data_t, 4, LCD_I2C_TIMEOUT_MS);
 }
 

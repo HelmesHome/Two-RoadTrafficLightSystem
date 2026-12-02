@@ -81,7 +81,7 @@ DHT20 trigger remains every 4 seconds, with one fetch after 10 scheduler ticks (
 
 LCD updates are cached and queued. `LCD_Service()` writes at most one dirty character (cursor plus data: two I2C transactions) per application invocation, alternating rows, with 500 ms retry backoff. A full two-row repaint needs up to 32 invocations, nominally 320 ms. Display changes may appear incrementally. Legacy raw LCD APIs remain available; normal runtime uses the queued interface.
 
-The system still uses **blocking HAL I2C and UART**. Runtime I2C timeout arguments are 2 ms for LCD and 3 ms for DHT20; UART event logging retains a 10 ms timeout (95 bytes take about 8.25 ms at 115200). LCD and DHT20 check an already-BUSY bus before entering HAL. The bundled HAL has a fixed initial BUSY wait of 25 ms; a bus fault appearing after the precheck can still reach it. HAL timeouts are tick-based, with overhead, and are not exact execution bounds. Combined peripheral/logging work can exceed the nominal 10 ms application period. TIM2 continues accounting ticks while cooperative execution is delayed. Initialization-only `HAL_Delay()` calls remain in LCD/DHT20 setup before scheduling starts. A permanently stuck bus is not electrically recovered; a power-cycled LCD may require reset/reinitialization.
+The system still uses **blocking HAL I2C and UART**. Board I2C timeout arguments are 10 ms for LCD and 3 ms for DHT20; UART event logging retains a 10 ms timeout (95 bytes take about 8.25 ms at 115200). DHT20 retains its BUSY precheck; LCD lets HAL wait for a pending STOP. The bundled HAL has a fixed initial BUSY wait of 25 ms; a bus fault appearing after the precheck can still reach it. HAL timeouts are tick-based, with overhead, and are not exact execution bounds. Combined peripheral/logging work can exceed the nominal 10 ms application period. TIM2 continues accounting ticks while cooperative execution is delayed. Initialization-only `HAL_Delay()` calls remain in LCD/DHT20 setup before scheduling starts. A permanently stuck bus is not electrically recovered; a power-cycled LCD may require reset/reinitialization.
 
 ## Source layout
 
@@ -103,3 +103,20 @@ Run host tests with Python 3 and GCC on PATH:
 ```sh
 python tests/run_tests.py
 ```
+
+
+## LCD pending-STOP correction (2026-12-02)
+
+The bundled HAL requests STOP then returns without waiting for BUSY to clear.
+An immediate BUSY rejection could accept a cursor command but skip its data,
+then retry the cursor on every service call without painting the character.
+LCD transactions now reach HAL's bounded BUSY wait and use a 10 ms board transfer
+timeout. Queued one-character display service, traffic policy and pin mapping
+are preserved. A permanently stuck bus still returns a HAL error; this is not
+electrical bus recovery. The legacy HAL's initial BUSY wait can take 25 ms,
+independent of the transfer timeout, so hard real-time latency is not claimed.
+
+A host regression leaves BUSY set after each successful cursor/data transfer
+and verifies a complete two-row repaint. The corrected stable application was
+flashed and verified, and the user confirmed the LCD displayed and counted down.
+This observation is not a complete electrical or timing acceptance test.
