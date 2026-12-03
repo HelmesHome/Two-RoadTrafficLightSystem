@@ -1,9 +1,0 @@
-# Integrated portable environment monitor
-
-Run `python examples/environment_monitor/run.py --cc gcc` from any directory, or run the full `python tests/run_tests.py` suite. Python 3 and a C99 host compiler are required. The executable is written to ignored `build/examples/environment_monitor/environment_monitor.exe`.
-
-A single caller-owned Monitor embeds SoftwareTimer, Scheduler/task storage, Button, FSM, DHT20 and LCD1602 contexts. A fake board supplies its millisecond clock, initialization-only delay, scripted I2C frames and active-low digital input. No TrafficController, legacy adapters, Core, HAL, CMSIS, UART/logging or heap is used. Three immutable state descriptors drive Monitoring, Paused and Error.
-
-The native Scheduler polls at ten fake milliseconds and triggers a sensor sample every second; a ten-tick one-shot fetch exceeds the conversion wait. SoftwareTimer expiry updates status labels every 250 ms. A debounced button pauses/resumes monitoring, cancelling an outstanding fetch when paused. CRC rejection retains the previous valid sample; the next busy-status rejection invalidates it and enters Error, while periodic retry remains active. A good frame restores Monitoring. Every LCD service is checked for at most two transactions. The deterministic assertions execute the whole script, rather than printing assumed success.
-
-Expected output ends with `environment_monitor PASS: 3 valid samples, 2 rejected frames, all contexts owned by application`. Earlier lines show Monitoring 25 C/50% RH, Paused, Error and Recovered. This is a compact host reuse demonstration, not another firmware product or evidence of a physical sensor/display test. No generalized portability or real-time guarantee is claimed. TrafficPair remains covered by its independent native safety/two-instance tests.

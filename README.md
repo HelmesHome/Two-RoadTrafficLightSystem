@@ -35,7 +35,7 @@ An isolated build is available without changing generated `Debug/` files:
 python tools/build_firmware.py --cc "C:/path/to/bin/arm-none-eabi-gcc.exe"
 ```
 
-With the compiler on PATH, omit `--cc`. This builds `Application/Src`, native library sources, Core platform/diagnostic files, enabled HAL modules and startup assembly exactly once; historical adapters and example mains are excluded. Outputs: `build/firmware/traffic_light.elf`, `.bin`, `.map`, `build.log`. Retain the managed include/source roots when regenerating CubeMX settings. For board testing, use the frozen artifacts and verify checksums from [the test plan](docs/hardware-test-plan.md).
+With the compiler on PATH, omit `--cc`. This builds `Application/Src`, native library sources, Core platform/diagnostic files, enabled HAL modules and startup assembly exactly once; historical adapters and example mains are excluded. Outputs: `build/firmware/traffic_light.elf`, `.bin`, `.map`, `build.log`. Retain the managed include/source roots when regenerating CubeMX settings. For board testing, select an exact revision, rebuild its artifacts and verify the checksums as described below.
 
 ## Modes and buttons
 
@@ -82,7 +82,7 @@ DHT20 trigger remains every 4 seconds, with one fetch after 10 scheduler ticks (
 
 LCD updates are cached and queued. `LCD1602_Service()` writes at most one dirty character (cursor plus data: two I2C transactions) per application invocation, alternating rows, with 500 ms retry backoff. A full two-row repaint needs up to 32 invocations, nominally 320 ms. Display changes may appear incrementally. Native immediate LCD APIs exist for explicit use; old singleton wrappers are test-only. Normal runtime uses queued row updates.
 
-The system still uses **blocking HAL I2C and UART**. Board I2C timeout arguments are 10 ms for LCD and 3 ms for DHT20; UART event logging retains a 10 ms timeout (95 bytes take about 8.25 ms at 115200). The STM32 adapter lets HAL wait for a pending STOP before both reads and writes. The bundled HAL has a fixed initial BUSY wait of 25 ms; a bus fault appearing after the precheck can still reach it. HAL timeouts are tick-based, with overhead, and are not exact execution bounds. Combined peripheral/logging work can exceed the nominal 10 ms application period. TIM2 continues accounting ticks while cooperative execution is delayed. Initialization-only `HAL_Delay()` calls remain in LCD/DHT20 setup before scheduling starts. A permanently stuck bus is not electrically recovered; a power-cycled LCD may require reset/reinitialization.
+The system still uses **blocking HAL I2C and UART**. The LCD library default is 2 ms; current STM32 board composition overrides it to 10 ms, while DHT20 uses 3 ms. UART event logging retains a 10 ms timeout. The STM32 adapter allows HAL to wait for a preceding STOP to complete rather than rejecting transient BUSY immediately. The bundled HAL has a separate initial BUSY wait of 25 ms, independent of the ordinary transfer timeout. These tick-based timeouts are not exact execution bounds; combined peripheral/logging work can exceed the nominal 10 ms app period. TIM2 continues accounting ticks while foreground work is delayed. Initialization-only blocking delays run before scheduling. A stuck bus is not electrically recovered; a power-cycled LCD may require explicit reset/reinitialization.
 
 ## Source layout
 
@@ -96,9 +96,8 @@ The system still uses **blocking HAL I2C and UART**. Board I2C timeout arguments
 | `Drivers/`, `Core/Startup/`, linker script | vendor support, startup and memory layout |
 | `tests/legacy` | historical adapter/mode oracle, never compiled into firmware |
 | `tests/`, `tools/`, `examples/environment_monitor` | regressions, build/audit/freeze tools and integrated non-traffic reuse demo |
-| `docs/` | architecture, verification and pending physical test/debug guides |
 
-## Verification and demo
+## Verification and examples
 
 Run host tests with Python 3 and GCC on PATH:
 
@@ -106,60 +105,82 @@ Run host tests with Python 3 and GCC on PATH:
 python tests/run_tests.py
 ```
 
-## M1 reusable Software Timer
+The suite includes native library tests, historical compatibility targets, controller lifecycle/two-instance isolation, deterministic mode/sensor/display traces and standalone reuse examples. The historical targets under `tests/legacy` preserve regression assertions; they are excluded from production builds. Differential tests require the referenced historical Git commits to exist locally.
 
-The instance-based C99 timer is in [`Libraries/SoftwareTimer`](Libraries/SoftwareTimer/README.md). Each context owns its state and accepts caller-provided millisecond timestamps; the library has no HAL/CMSIS dependency, global pool or heap allocation. Existing timer IDs and FSMs continue using a thin STM32 compatibility adapter.
-
-`python tests/run_tests.py` runs portable timer tests, a standalone example, adapter compatibility tests and the existing system regression. Both CubeIDE configurations include the new library; refresh/clean-build after checkout. The independent ARM build script also compiles it.
-
-See the [architecture/dependency audit and migration plan](docs/m1-architecture-audit.md) and [baseline, test/build results and memory comparison](docs/m1-verification.md). M1 changes only Software Timer; Scheduler, FSMs, Button, DHT20 and LCD remain at the stable PR #1 implementation. Physical hardware verification is still pending.
-
-## M2 reusable Scheduler
-
-[`Libraries/Scheduler`](Libraries/Scheduler/README.md) now provides caller-owned instances/task storage, configurable capacity, context callbacks and injected critical sections. The existing SCH API delegates through a type-safe bridge and STM32 PRIMASK adapter; TIM2, application task registrations and the six modes remain unchanged. Only the ISR tick update is O(1).
-
-`python tests/run_tests.py` includes portable Scheduler tests, the two-instance example and legacy compatibility tests alongside M1/system regression. See [Scheduler contracts and limitations](Libraries/Scheduler/README.md). M1 audit/results remain historical baseline documents. Hardware validation is still pending.
-
-## M3 reusable Button and Digital Input
-
-[`Libraries/Button`](Libraries/Button/README.md) adds independent configurable button contexts over a small raw `DigitalInput` callback interface. The four-button adapter retains the board mapping, three-sample debounce, exact legacy hold/repeat polling behavior and block-until-release handling. FSM priorities and the M1/M2 implementations are unchanged.
-
-`python tests/run_tests.py` includes portable Button tests, standalone/direct Scheduler demos, a 100,000-sample legacy differential trace and simulated mode-transition inputs. See [M3 verification and ARM memory comparison](docs/m3-verification.md). Physical hardware verification remains pending.
-
-## M4 generic FSM and operating-mode coordination
-
-[`Libraries/FSM`](Libraries/FSM/README.md) provides caller-owned lifecycle dispatch with immutable descriptors, explicit reentry and per-instance recursion guards. The six top-level application modes now use it; internal phases/substates remain enum-based. `system_mode` is a read-only projection of the authoritative descriptor. The application preserves the distinct global-versus-tuning same-invocation execution paths and tuning draft/recovery ownership.
-
-See [M4 verification](docs/m4-verification.md) for baseline audit, transition tests, M3 differential traces, memory comparison and remaining limitations. Main remains the stable submission baseline; M4 is developed separately. No physical hardware verification is claimed.
-
-## M5 reusable device libraries
-
-[DHT20, LCD1602, TrafficPair and DeviceIO](Libraries/DeviceIO/README.md) now separate portable instance-owned protocol/state from STM32 hardware access and application scheduling/presentation. Legacy APIs delegate through thin adapters; I2C1/pin mappings, six modes, sensor scheduling and paired single-write GPIO output remain in place. Logger/ByteSink abstraction is excluded from M5; the existing UART implementation is retained.
-
-`python tests/run_tests.py` includes portable fault/two-instance tests and the standalone environmental-display example. See [M5 scope](docs/m5-spec.md) and [verification/resource report](docs/m5-verification.md). Work continues in the same Draft PR #4 on `refactor/framework-development`; main remains the stable fallback. Hardware verification is pending. M6 composition has not started.
-
-## M6 TrafficController composition
-
-[`Application`](Application/Inc/traffic_controller.h) now composes native M1-M5 components into an application-specific `TrafficController`. Each instance owns timing, modes, drafts, timers, buttons, devices and presentation state. `main.c` wires board dependencies and a native Scheduler runtime; TIM2 performs only its O(1) tick update. Obsolete singleton adapters are isolated in `tests/legacy`, outside firmware roots. Earlier milestone sections describe historical checkpoints; production uses this composition.
-
-See the [ownership/API/architecture diagram](docs/m6-architecture.md) and [M6 test, differential and ARM resource report](docs/m6-verification.md). `python tests/run_tests.py` includes two-controller isolation, native scheduling/failure/lifecycle tests and committed-M5 differential traces. No Logger abstraction, main merge or M7 work is included. Hardware verification is pending.
-
-## M7 frozen board-test candidate
-
-Software preparation is complete for **December 2, 2026**. Physical verification remains **PENDING**, PR #4 remains draft/unmerged, and stable main remains the fallback. Frozen source: `89c911023eb673a402499af9b23c635117a6888f`; subsequent documentation changes do not redefine the board image. No final submission tag is created.
+Run the integrated non-traffic reuse demonstration:
 
 ```sh
-python tests/run_tests.py
-python examples/environment_monitor/run.py
-python tools/build_firmware.py --cc "<toolchain>/arm-none-eabi-gcc.exe"
-python tools/audit_production.py --cc "<toolchain>/arm-none-eabi-gcc.exe"
-python tools/prepare_board_firmware.py --cc "<toolchain>/arm-none-eabi-gcc.exe" --framework-ref 89c911023eb673a402499af9b23c635117a6888f --verify-repeat
+python examples/environment_monitor/run.py --cc gcc
 ```
 
-The [integrated environment monitor](examples/environment_monitor/README.md) reuses timer, Scheduler, Button, FSM, DHT20 and LCD1602 without TrafficController/HAL/UART. [M7 verification](docs/m7-verification.md) records lifecycle fixes, full regressions, architecture/target audit and cumulative resources. [Physical test plan](docs/hardware-test-plan.md) identifies the exact framework/fallback ELF/BIN paths and SHA-256 checksums; [debugger guide](docs/debugger-guide.md) explains actual watch expressions and read-only mode interpretation. Framework: 50,868 B Flash estimate / 3,160 B allocated SRAM. Firmware and command/checksum manifests stay in ignored build directories.
+The host example reuses SoftwareTimer, Scheduler, Button, FSM, DHT20 and LCD1602 through native APIs. One caller-owned Monitor contains its component contexts and fake board. A scripted clock, active-low input and I2C frames exercise Monitoring -> Paused -> Error -> Recovered, including CRC/status rejection and bounded LCD refresh. It includes no TrafficController, legacy adapters, STM32 HAL/CMSIS, UART or dynamic allocation. Its executable stays under ignored `build/examples/environment_monitor`; host success is not physical sensor/display evidence.
 
-Administrative Start/Stop now require a quiescent foreground boundary and report TC_BUSY during callbacks/dispatch. Restart reapplies current output without resetting phases/timers; Stop is not a timed pause. Existing synchronous I2C/UART latency, explicit LCD recovery, caller lifetime/cadence/wrap and sensor conversion-wait assumptions remain. A visual or breakpoint-paused observation cannot establish precise timing/electrical atomicity. Logger stays outside the reusable framework.
+## Reusable component inventory
 
+The portable C99 libraries use explicit instance pointers and caller-owned storage. Public headers contain the complete API contracts; context fields are exposed for allocation/inspection and are private by convention.
+
+| Component | Public API | Ownership and behavior |
+|---|---|---|
+| SoftwareTimer | [sw_timer.h](Libraries/SoftwareTimer/Inc/sw_timer.h) | Independent one-shot contexts; caller-provided millisecond timestamps; restart/stop/remaining and expiry consumed once; zero duration expires immediately. |
+| Scheduler | [reusable_scheduler.h](Libraries/Scheduler/Inc/reusable_scheduler.h) | Caller-owned Scheduler/task array, native context callbacks and injected critical hooks; delta-list scheduling with constant-work tick ISR. |
+| Button / DigitalInput | [reusable_button.h](Libraries/Button/Inc/reusable_button.h), [digital_input.h](Libraries/DigitalInput/Inc/digital_input.h) | Independent debounce/press/hold/repeat/block state; electrical reads supplied by callbacks; timings depend on poll cadence. |
+| FSM | [reusable_fsm.h](Libraries/FSM/Inc/reusable_fsm.h) | Instance current descriptor/context, immutable shared descriptors, explicit Init/Update/Transition/Reenter; guards reject recursive Update and nested entry/exit transitions. |
+| DeviceIO | [device_io.h](Libraries/DeviceIO/Inc/device_io.h) | Synchronous I2CBus, Clock, initialization-only DelayProvider and TrafficPairOutput interfaces; no STM32 types. |
+| DHT20 | [reusable_dht20.h](Libraries/DHT20/Inc/reusable_dht20.h) | Protocol/status/CRC/conversion/pending/measurement state per instance; no Scheduler, traffic or logging dependency. |
+| LCD1602 | [reusable_lcd1602.h](Libraries/LCD1602/Inc/reusable_lcd1602.h) | Fixed 2x16 expander encoding, initialization, desired/confirmed buffers, fair incremental service, cache invalidation and retry backoff per instance. |
+| TrafficPair | [traffic_pair.h](Libraries/TrafficPair/Inc/traffic_pair.h) | Logical road codes and invalid/double-green all-red policy; injected complete-pair output without physical feedback. |
+
+Interfaces are copied by value but borrow their context pointers. Referenced contexts/configuration must outlive every callback and registration using them. Shared buses require caller serialization; there is no general thread/RTOS safety. An active SoftwareTimer update gap must be less than one uint32 millisecond revolution; LCD retry comparisons require gaps below the uint32 half-range. Use the time domain/interval limits documented in each header.
+
+For DHT20: Configure -> Initialize -> Trigger -> caller waits more than 80 ms -> Fetch -> Latest. The driver cannot detect an early fetch. Two consecutive measurement failures invalidate the retained numeric data; a good frame restores validity. Multiple fixed-address physical sensors require separate buses or multiplexing. For LCD: Configure -> Initialize -> SetRow/SetCharacter -> repeatedly Service; direct Clear/Cursor/WriteString invalidate confirmation cache while retaining desired content. Partial transfers or power loss can require explicit panel reinitialization.
+
+## Application composition and lifecycle
+
+[TrafficController](Application/Inc/traffic_controller.h) is the application-specific composition of the libraries. Each instance owns active timing, mode coordination, Automatic/Manual phases, tuning drafts/edit/recovery candidates, Night state, five timers, four buttons, sensor/display/output contexts and presentation state. Six shared immutable top-level descriptors are the sole mode authority; internal phases/substates remain enum state machines. The presenter owns traffic/environment text and Error Wait display priority.
+
+```mermaid
+flowchart TD
+    Main[main: board and runtime composition] --> Board[STM32 adapters]
+    Main --> Runtime[Scheduler and caller-owned slots]
+    Main --> Controller[TrafficController instance]
+    TIM2[TIM2 IRQ: 10ms] --> Runtime
+    Runtime -->|native callbacks with context| Controller
+    Controller --> Modes[Mode handlers and presenter]
+    Controller --> Libraries[Native component instances]
+    Libraries --> Interfaces[Clock / I2CBus / DigitalInput / paired output]
+    Interfaces -. implementation .-> Board
+    Monitor[Independent environment monitor] --> Libraries
+```
+
+Main constructs explicit I2C1/input/GPIOB adapter contexts, configures the Scheduler with PRIMASK hooks, wires dependencies and calls TrafficController_Init/Start before starting TIM2. Each application Update samples timers, samples buttons, runs mode policy, updates allowed presentation and services one LCD character. The sensor callback schedule is trigger5/400 ticks and fetch10/0; main owns heartbeat0/50, while controller app runs0/1. No global current-controller pointer or service locator exists. Generic libraries do not depend on application policy or UART logging. The existing uart_log remains application diagnostics; no Logger/ByteSink abstraction is included.
+
+| Operation | Contract |
+|---|---|
+| Init | Start from TRAFFIC_CONTROLLER_INITIALIZER with valid dependencies and quiescent scheduling. Validate config before mutation/I/O; initialize the FSM once. Repeated/recursive Init is rejected. Sensor/display communication failure is recorded without unnecessarily stopping traffic. |
+| Start | Register app/trigger transactionally; roll back partial registration on failure. Reassert current mode/phase/blink output without entry or timer/draft reset. |
+| Update | Drive one application invocation; recursive Update or prohibited transition reentry latches fault/all-red. Manual driving without Start is supported at the documented cadence. |
+| Stop | Cancel owned tasks and pending sensor fetch, command all-red. Start/Stop require a quiescent foreground boundary outside operations/callbacks/dispatch; otherwise return TC_BUSY without applying the operation. Stop does not pause elapsed phase time. |
+| GetMode / GetTiming | Read-only descriptor-derived mode and borrowed active timing view. |
+| Transition | Validate destination/reason; explicitly distinguish fresh tuning session, next step, recovery, Saved and reentry. The generic engine never automatically runs destination Update. |
+
+Do not copy/move a configured controller or destroy its storage/dependencies while callbacks are executing or tasks remain registered. Stop is available after a latched fault at a quiescent boundary; reconstruct only after tasks/ISR/callbacks are quiescent. The portable core reports statuses instead of depending on a non-returning Error_Handler; main applies the platform fatal all-red policy.
+
+## Board artifacts and verification status
+
+Build inputs and exact compiler/linker argument vectors are written to `build/firmware/commands.json`. Check managed Debug/Release source/include roots and target architecture/storage evidence with:
+
+```sh
+python tools/audit_production.py --cc "<toolchain>/arm-none-eabi-gcc.exe"
+python tools/prepare_board_firmware.py --cc "<toolchain>/arm-none-eabi-gcc.exe" --framework-ref HEAD --stable-ref origin/main --verify-repeat
+```
+
+The preparation tool archives immutable revisions into separate ignored directories without switching the active working tree. It fully compiles framework/fallback snapshots with the same recipe and commit-derived source epochs, then compares repeated ELF/BIN SHA-256 values. `build/board-test/manifest.json` records exact revisions, paths, checksums, compiler, sizes and warnings. Existing manifests describe their recorded revisions, not later source changes. Debug paths can affect ELF identity on a different machine; verify rather than assume matching artifacts. Keep ELF/BIN/map/log/commands generated artifacts out of Git.
+
+Physical acceptance must identify the exact flashed revision/checksum. Use the frozen ELF in STM32CubeIDE/ST-LINK SWD and verify programming; a raw BIN uses address 0x08000000 from the linker script. Confirm the actual board label and peripheral power/pull-up compatibility, common ground and preserved pin mapping before power-up. Power down before rewiring or disconnect/reconnect unless the hardware explicitly supports safe hot-plug. UART is optional: ordinary checks use visible LEDs/LCD, read-only debugger state and optional timing instruments.
+
+Useful debugger owners are traffic_controller.initialized/started/faulted, timing, automatic, manual, tuning, night, buttons, timers, sensor, display, traffic and runtime_scheduler. The authoritative traffic_controller.mode_fsm.current points to mode_states[0..5] in traffic_modes.c (Auto, Manual, Red, Amber, Green, Night). Prefer address comparison/read-only inspection; do not introduce a writable duplicate mode or edit internal state. Breakpoint-paused execution is not timing evidence.
+
+At the board, record startup/output safety, all four Auto phases/default timing, all six modes, inherited Manual phase, debounce/hold/suppression, tuning confirmation/discard/validity, Error Wait/manual recovery/auto-fix/rollback, Night/Warning, sensor/display ownership, safe fault recovery and extended operation. Record actual observations, PASS/FAIL/BLOCKED/PENDING, evidence and retests; visual observation alone does not prove electrical atomicity or precise timing. Do not attribute an older image's hardware pass to a new commit. Runtime stack peaks, bus-fault latency and reconnect behavior require physical verification; compiler stack estimates/static SRAM reservation do not establish them.
 
 ## LCD pending-STOP correction (2026-12-02)
 
