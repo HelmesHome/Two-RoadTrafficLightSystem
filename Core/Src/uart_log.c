@@ -5,6 +5,7 @@
  */
 
 #include "uart_log.h"
+#include "main.h"
 #include <stdarg.h>
 #include <stdio.h>
 

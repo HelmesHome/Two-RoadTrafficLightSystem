@@ -19,7 +19,7 @@ extern GPIO_TypeDef mock_a, mock_b, mock_c;
 #define GPIO_PIN_13 (1U<<13)
 #define GPIO_PIN_14 (1U<<14)
 typedef enum { GPIO_PIN_RESET, GPIO_PIN_SET } GPIO_PinState;
-typedef enum { HAL_OK, HAL_ERROR, HAL_BUSY } HAL_StatusTypeDef;
+typedef enum { HAL_OK, HAL_ERROR, HAL_BUSY, HAL_TIMEOUT } HAL_StatusTypeDef;
 typedef struct { int unused; } I2C_HandleTypeDef;
 typedef struct { int unused; } UART_HandleTypeDef;
 extern int mock_bus_busy;
